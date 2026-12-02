@@ -1,0 +1,136 @@
+# Unfold
+
+Draw a skeleton graph on a mesh to split it into patches, unfold the patches
+into the plane, arrange them, and export a printable SVG (with edge numbers
+and glue flaps).
+
+Open `index.html` through any static server (ES modules don't load from
+`file://`), e.g. VS Code Live Server.
+
+## Usage
+
+**3D mode** (default) — edit the graph. Modes are chosen in the sidebar or with keys:
+
+| Mode | Key | Click on a face | Click near an edge |
+|---|---|---|---|
+| Add | A | grey face: start a new patch (random color) · colored face: select its patch | extends the patch across that edge |
+| Delete | D | removes the face and all of its children (a root removes the whole patch) | on a skeleton hinge: removes the child side |
+| Select | S | selects the face's patch | |
+
+The selected patch's color can be changed in the **Patches** folder.
+
+**Groups** — patches are gathered in groups named A, B, C… (by their order), and
+each patch is named after its group and its rank in it: `A1`, `A2`, `B1`… (in
+the 2D view, the SVG and the PDF). New patches go to the "selected group" (Groups folder), which follows the
+selected patch. Hold **G** and click a patch (3D, 2D or 3D (SVG) view) to move
+it to the selected group, at its end. "patch's group" (Patches folder) moves the
+selected patch too; `New group` creates a group and moves the selected patch
+into it; `Delete selected group` moves its patches to the previous group.
+A project with no groups puts all its patches in group A.
+
+**Views** — `View` in the sidebar (or Tab, which cycles) shows the 3D view,
+the 2D view, both side by side, or the 3D (SVG) view. Side by side, edits made
+in 3D show up in 2D immediately. `Refresh views` redraws the 2D and 3D (SVG)
+views from the current project (the 3D (SVG) view restarts from the 3D
+viewpoint).
+
+**3D (SVG) view** — the patches drawn as a vector image (flat shading, in the
+patch colors or in grey), starting from the 3D view's viewpoint; drag to turn,
+wheel to zoom. The list in the top-left corner shows / hides each group and
+each patch, and explodes them or keeps them attached: an exploded group moves
+away from the mesh center (group explode distance), and an exploded patch moves
+further along its average normal (patch explode distance), on top of its
+group's offset. Click a patch to explode / attach it, Shift+click for its
+group; Ctrl+click hides the patch, Ctrl+Shift+click its group. The
+"3D (SVG) view" folder sets the shading, the edges drawn (patch outlines, all
+edges or none), whether the faces in no patch are shown (light grey), the explode distances
+(fractions of the mesh size). `File → Export 3D SVG` saves the image as it is
+shown.
+
+**3D object** — hold **Space** to show the rotation gizmo and drag its rings
+(or tick "rotation gizmo" to keep it visible). Hold **Shift** while clicking
+to delete skeleton nodes whatever the edit mode (the highlight turns red). The rotation is saved with the project
+and only affects the display (the unfolding doesn't depend on it). Dragging
+empty space still turns the camera.
+
+**Camera** — both 3D views use trackball controls: drag to turn freely (no
+fixed up direction), right drag to pan, wheel to zoom. The gizmo in the
+top-left corner shows the object's X / Y / Z axes (red / green / blue, the
+negative ends as circles); click an axis end to look at the object along it.
+
+**2D view** — the unfolded patches.
+Click a patch to attach the gizmo; T / R switch between translate and rotate,
+Esc deselects. Shift+click a cut edge shared by two patches to move its flap
+to the other side. Drag to pan, wheel to zoom.
+
+**Labels** — the "Labels (selected patch)" folder sets, per patch, the size of
+the edge numbers and of the patch number (mm), and where the patch number goes:
+`center` (root face) or outside a corner of the patch (`top-left`, …), plus an
+x / y offset in mm. "Apply to all patches" copies these settings to every patch.
+They apply to the 2D view, the SVG and the PDF.
+
+**Opening meshes** — `Open mesh / project…` reads `.off` (plain meshes or saved
+projects), `.obj`, `.ply` (ascii and binary) and `.stl` (ascii and binary;
+duplicate corners are merged). Edges shared by more than two faces
+(e.g. internal caps) and edges between faces of opposite winding are left
+unsewn and act as cut edges. For a new mesh the scale is set so that it
+spans about 20 cm.
+
+**SVG / PDF export** — units are millimetres (`scale` = mm per mesh unit).
+The PDF is vector and printed at 1:1.
+
+**Pages (PDF)** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
+`fit` for a single page the size of the drawing), its orientation and margin.
+The 2D view then shows the page grid: used sheets in white with their page
+number, the printable areas as dashed lines. Patches crossing a page border
+are outlined in red (live while dragging). `Arrange on pages` packs all
+patches onto pages (turning a patch by 90° if that makes it fit) and reports
+patches bigger than a page. The PDF has one page per used sheet of that grid,
+exactly as shown.
+Outer lines (patch outline and flap outline) are solid black; folds are
+dashed (valley) or dash-dot-dot (mountain), including the line between a face
+and its flap, which folds the same way as the edge it closes. A legend is
+printed in the bottom margin.
+Every cut edge carries the same number on both of its sides; exactly one side
+of each glued edge has a flap. Mesh border edges get neither.
+
+## Project file format
+
+A project is saved as a regular `.off` file (any OFF reader can open the
+mesh); the graph is stored in trailing comment lines. See
+[src/fileFormat.js](src/fileFormat.js):
+
+```
+# UNFOLD 1
+# patch <id> <#rrggbb> <rootFace> [<x> <y> <angle>]
+# labels <patchId> <edgeSize|-> <patchSize|-> <anchor> <dx> <dy> [<edgeAlong> <edgeAway>]
+# edgelabel <patchId> <face> <edge> <size|-> <along|-> <away|->
+# node <face> <parentFace> <edge>
+# flapflip <edge> ...
+# settings <scale> <flap height> <label size>
+# view3d <rx> <ry> <rz>
+# group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...
+# patchview <patchId> <shown 0|1> <exploded 0|1>
+# svg3d <color|grey> <outlines|all|none> <explode distance> [<show rest 0|1> [<group explode distance>]]
+# pages <paper> <portrait|landscape> <margin>
+```
+
+## Code layout
+
+| File | Role |
+|---|---|
+| `src/main.js` | App: scene, cameras, controls, picking, mode switching, files |
+| `src/gui.js` | dat.gui sidebar |
+| `src/meshModel.js` | OFF parsing, CMap2 construction, stable face/edge indices, geometry |
+| `src/patchGraph.js` | Patches and their face trees (add / delete subtree), groups of patches |
+| `src/unfold.js` | Patch unfolding, cut/fold classification, flaps, numbering, auto layout |
+| `src/view3d.js` / `src/view2d.js` | 3D and 2D rendering |
+| `src/viewSvg3d.js` | 3D (SVG) view: vector rendering of the patches, show / explode list |
+| `src/printLayout.js` | Printable drawing (mm) shared by the SVG and PDF writers |
+| `src/svgExport.js` | SVG writer |
+| `src/pdfExport.js` | Dependency-free PDF writer |
+| `src/pageGrid.js` | Paper sizes, page grid, border checks, packing onto pages |
+| `src/meshFormats.js` | OBJ / PLY / STL / OFF readers |
+| `src/fileFormat.js` | Project save / load |
+| `src/meshes.js` | Example meshes |
+| `legacy/` | Previous prototype (dual-quaternion skeleton), no longer used |
