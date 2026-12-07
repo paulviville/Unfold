@@ -17,34 +17,38 @@ Open `index.html` through any static server (ES modules don't load from
 | Delete | D | removes the face and all of its children (a root removes the whole patch) | on a skeleton hinge: removes the child side |
 | Select | S | selects the face's patch | |
 
-The selected patch's color can be changed in the **Patches** folder.
+The sidebar shows the folders useful in the current view; hover a control for
+its unit or shortcut. The line at the bottom explains the current mode, and
+**?** lists all the shortcuts. H hides the sidebar.
+
+The selected patch's color can be changed in the **Patches & groups** folder.
 
 **Groups** — patches are gathered in groups named A, B, C… (by their order), and
 each patch is named after its group and its rank in it: `A1`, `A2`, `B1`… (in
-the 2D view, the SVG and the PDF). New patches go to the "selected group" (Groups folder), which follows the
+the 2D view, the SVG and the PDF). New patches go to the "selected group", which follows the
 selected patch. Hold **G** and click a patch (3D, 2D or 3D (SVG) view) to move
-it to the selected group, at its end. "patch's group" (Patches folder) moves the
+it to the selected group, at its end. "patch's group" moves the
 selected patch too; `New group` creates a group and moves the selected patch
 into it; `Delete selected group` moves its patches to the previous group.
 A project with no groups puts all its patches in group A.
 
 **Views** — `View` in the sidebar (or Tab, which cycles) shows the 3D view,
 the 2D view, both side by side, or the 3D (SVG) view. Side by side, edits made
-in 3D show up in 2D immediately. `Refresh views` redraws the 2D and 3D (SVG)
-views from the current project (the 3D (SVG) view restarts from the 3D
-viewpoint).
+in 3D show up in 2D immediately. `Frame all` centers the visible views.
 
 **3D (SVG) view** — the patches drawn as a vector image (flat shading, in the
-patch colors or in grey), starting from the 3D view's viewpoint; drag to turn,
-wheel to zoom. The list in the top-left corner shows / hides each group and
-each patch, and explodes them or keeps them attached: an exploded group moves
-away from the mesh center (group explode distance), and an exploded patch moves
-further along its average normal (patch explode distance), on top of its
-group's offset. Click a patch to explode / attach it, Shift+click for its
+patch colors or in grey), starting from the 3D view's viewpoint (`Use 3D
+viewpoint` goes back to it); drag to turn, wheel to zoom. The list in the
+top-left corner shows / hides each group and each patch, and explodes them or
+keeps them attached: an exploded group moves away from the mesh center
+("group distance"), and an exploded patch moves further along its average
+normal ("patch distance"), on top of its group's offset. To explode, the "all groups" row
+acts on the groups, `explode all` / `attach all` on the patches. Click a patch
+to explode / attach it, Shift+click for its
 group; Ctrl+click hides the patch, Ctrl+Shift+click its group. The
-"3D (SVG) view" folder sets the shading, the edges drawn (patch outlines, all
+"3D (SVG)" folder sets the shading, the edges drawn (patch outlines, all
 edges or none), whether the faces in no patch are shown (light grey), the explode distances
-(fractions of the mesh size). `whole mesh, thick edges` draws the complete
+(fractions of the mesh size). `whole mesh` draws the complete
 assembled mesh, whatever is hidden or exploded, with every edge in thick black.
 Patch numbers are listed left of the drawing, each
 with a line to its patch: `A 17/23` is patch 17 of the 23 of group A. Attached
@@ -69,11 +73,13 @@ Click a patch to attach the gizmo; T / R switch between translate and rotate,
 Esc deselects. Shift+click a cut edge shared by two patches to move its flap
 to the other side. Drag to pan, wheel to zoom.
 
-**Labels** — the "Labels (selected patch)" folder sets, per patch, the size of
+**Labels** — the "Labels" folder (2D view) sets the default size, then, for the selected patch, the size of
 the edge numbers and of the patch number (mm), and where the patch number goes:
 `center` (root face) or outside a corner of the patch (`top-left`, …), plus an
 x / y offset in mm. "Apply to all patches" copies these settings to every patch.
-Edge numbers sit 0.5 mm from their edge by default ("edge nb. from edge").
+Edge numbers sit 0.5 mm from their edge by default ("edge number gap").
+Alt+click an edge to set the size and position of its number alone ("Selected
+edge").
 They apply to the 2D view, the SVG and the PDF.
 
 **Opening meshes** — `Open mesh / project…` reads `.off` (plain meshes or saved
@@ -81,12 +87,13 @@ projects), `.obj`, `.ply` (ascii and binary) and `.stl` (ascii and binary;
 duplicate corners are merged). Edges shared by more than two faces
 (e.g. internal caps) and edges between faces of opposite winding are left
 unsewn and act as cut edges. For a new mesh the scale is set so that it
-spans about 20 cm.
+spans about 20 cm, and the other settings go back to their defaults, except
+the paper.
 
 **SVG / PDF export** — units are millimetres (`scale` = mm per mesh unit).
 The PDF is vector and printed at 1:1.
 
-**Pages (PDF)** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
+**Layout & print** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
 `fit` for a single page the size of the drawing), its orientation and margin.
 The 2D view then shows the page grid: used sheets in white with their page
 number, the printable areas as dashed lines. Patches crossing a page border
@@ -127,7 +134,9 @@ mesh); the graph is stored in trailing comment lines. See
 | File | Role |
 |---|---|
 | `src/main.js` | App: scene, cameras, controls, picking, mode switching, files |
-| `src/gui.js` | dat.gui sidebar |
+| `src/gui.js` | dat.gui sidebar, one function per folder |
+| `src/help.js` | Help line and list of shortcuts |
+| `style.css` | Page layout and styles |
 | `src/meshModel.js` | OFF parsing, CMap2 construction, stable face/edge indices, geometry |
 | `src/patchGraph.js` | Patches and their face trees (add / delete subtree), groups of patches |
 | `src/unfold.js` | Patch unfolding, cut/fold classification, flaps, numbering, auto layout |

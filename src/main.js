@@ -35,6 +35,17 @@ const DEG = Math.PI / 180;
 /// views, in the order of the Tab key: name in the sidebar -> state.layout
 const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
 
+/// calls handler(event) on left clicks, not on drags; ignore(): pointer taken by something else (a gizmo)
+function onClick(element, handler, ignore = () => false) {
+	let down = null;
+	element.addEventListener('pointerdown', e => { down = ignore() ? null : { x: e.clientX, y: e.clientY }; });
+	element.addEventListener('pointerup', e => {
+		const start = down;
+		down = null;
+		if (start && e.button === 0 && Math.hypot(e.clientX - start.x, e.clientY - start.y) < CLICK_TOLERANCE) handler(e);
+	});
+}
+
 /// settings saved with a project, reset when another mesh is loaded (the paper, a printer setting, is kept)
 const PROJECT_DEFAULTS = {
 	flapHeight: 6,       // mm
@@ -180,15 +191,7 @@ class App {
 		this.orbit3D.addEventListener('change', () => this.axes3D.update());
 
 		const canvas = vp.canvas;
-		let down = null;
-		canvas.addEventListener('pointerdown', e => {
-			down = { x: e.clientX, y: e.clientY, onGizmo: this.gizmo3D.object && this.gizmo3D.axis !== null };
-		});
-		canvas.addEventListener('pointerup', e => {
-			if (down && e.button === 0 && !down.onGizmo && Math.hypot(e.clientX - down.x, e.clientY - down.y) < CLICK_TOLERANCE)
-				this.click3D(e);
-			down = null;
-		});
+		onClick(canvas, e => this.click3D(e), () => this.gizmo3D.object && this.gizmo3D.axis !== null);
 		canvas.addEventListener('pointermove', e => {
 			this.lastPointer3D = e;
 			this.updateHover3D();
@@ -274,16 +277,7 @@ class App {
 		this.orbit2D.screenSpacePanning = true;
 		this.orbit2D.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
-		const canvas = vp.canvas;
-		let down = null;
-		canvas.addEventListener('pointerdown', e => {
-			down = { x: e.clientX, y: e.clientY, onGizmo: this.transform.axis !== null };
-		});
-		canvas.addEventListener('pointerup', e => {
-			if (down && e.button === 0 && !down.onGizmo && Math.hypot(e.clientX - down.x, e.clientY - down.y) < CLICK_TOLERANCE)
-				this.click2D(e);
-			down = null;
-		});
+		onClick(vp.canvas, e => this.click2D(e), () => this.transform.axis !== null);
 	}
 
 	// ---------- model ----------
@@ -499,20 +493,7 @@ class App {
 				options: { shading: s.svgShading, edges: s.svgEdges, explode: s.svgExplode * this.mesh.size, groupExplode: s.svgGroupExplode * this.mesh.size, showRest: s.svgShowRest, wholeMesh: s.svgWholeMesh, labels: s.svgLabels, labelSize: s.svgLabelSize },
 			};
 		});
-		// click: explode / attach a patch; Ctrl+click: hide it; with Shift: the same for its group
-		let down = null;
-		pane.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
-		pane.addEventListener('pointerup', e => {
-			if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= CLICK_TOLERANCE) return;
-			down = null;
-			const patch = this.graph.getPatch(this.viewSvg.pickPatch(e));
-			if (!patch) return;
-			if (this.gHeld) return this.moveToGroup(patch.id);
-			const target = e.shiftKey ? this.graph.getGroup(patch.group) : patch;
-			if (e.ctrlKey || e.metaKey) target.hidden = true;
-			else target.exploded = !target.exploded;
-			this.updateSvg();
-		});
+		onClick(pane, e => this.clickSvg(e));
 	}
 
 	/// redraws the 3D (SVG) view and its patch list
@@ -556,7 +537,7 @@ class App {
 		return { flapHeight: s.flapHeight / s.scale, fontSize: s.fontSize, scale: s.scale };
 	}
 
-	/// layout: '3D', '2D' or 'split' (side by side)
+	/// layout: see LAYOUTS
 	setLayout(layout) {
 		// compare with the layout on screen, not state.layout: the sidebar has already written the new value there
 		const prev = this.layoutShown;
@@ -653,31 +634,20 @@ class App {
 	frame() {
 		if (this.show3D) this.frame3D();
 		if (this.show2D) this.frame2D();
-		if (this.showSvg) {
-			// same framing as the 3D view, applied to the vector view's camera
-			const center = this.view3D.root.position.clone();
-			const dist = this.mesh.size * 1.4;
-			const camera = this.viewSvg.camera;
-			camera.up.set(0, 1, 0);
-			camera.position.copy(center).add(new THREE.Vector3(0, 0, dist));
-			camera.near = dist * 0.01;
-			camera.far = dist * 100;
-			this.viewSvg.controls.target.copy(center);
-			this.viewSvg.controls.update();
-		}
+		if (this.showSvg) this.frame3D(this.viewSvg.camera, this.viewSvg.controls);
 	}
 
-	frame3D() {
-		const camera = this.vp3D.camera;
-		const center = this.view3D.root.position.clone();
+	/// whole mesh seen from the front, in the 3D view or the 3D (SVG) view
+	frame3D(camera = this.vp3D.camera, controls = this.orbit3D) {
+		const center = this.view3D.root.position;
 		const dist = this.mesh.size * 1.4;
-		this.orbit3D.target.copy(center);
+		controls.target.copy(center);
 		camera.position.copy(center).add(new THREE.Vector3(0, 0, dist));
 		camera.up.set(0, 1, 0);
 		camera.near = dist * 0.01;
 		camera.far = dist * 100;
 		camera.updateProjectionMatrix();
-		this.orbit3D.update();
+		controls.update();
 	}
 
 	frame2D() {
@@ -824,6 +794,17 @@ class App {
 		}
 		this.lastPointer3D = event;
 		this.updateHover3D();
+	}
+
+	/// explodes / attaches a patch; with Ctrl: hides it; with Shift: the same for its group
+	clickSvg(event) {
+		const patch = this.graph.getPatch(this.viewSvg.pickPatch(event));
+		if (!patch) return;
+		if (this.gHeld) return this.moveToGroup(patch.id);
+		const target = event.shiftKey ? this.graph.getGroup(patch.group) : patch;
+		if (event.ctrlKey || event.metaKey) target.hidden = true;
+		else target.exploded = !target.exploded;
+		this.updateSvg();
 	}
 
 	click2D(event) {
