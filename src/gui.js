@@ -12,7 +12,8 @@ import { CALLOUT_MODES } from './callouts.js';
  * shows the folders that are useful in the current view.
  */
 export function createGui(app) {
-	const gui = new GUI({ width: 300 });
+	const gui = new GUI({ width: 300, autoPlace: false, hideable: true, resizable: true });
+	document.getElementById('sidebar').append(gui.domElement);
 	const folders = [
 		{ build: fileFolder, title: 'File', open: true },
 		{ build: viewFolder, title: 'View', open: true },

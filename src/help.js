@@ -1,0 +1,65 @@
+/**
+ * Help shown over the views: one line for the current mode, and the list of
+ * all shortcuts (? key or button).
+ */
+
+/// line of each 3D edit mode, then of the other views
+const HINTS = {
+	Add: 'Add: click a grey face to start a patch, or an edge next to a patch to extend it',
+	Delete: 'Delete: click a face to remove it and all its children (a root removes the whole patch)',
+	Select: 'Select: click a face to select its patch',
+	'2D': 'Click a patch to move it',
+	svg: 'Click a patch to explode or attach it',
+};
+
+const SHORTCUTS = {
+	'All views': [
+		['Tab', 'next view'],
+		['G + click a patch', 'move it to the selected group'],
+		['right drag, wheel', 'pan, zoom'],
+		['H', 'hide / show the sidebar'],
+		['?', 'show / hide this list'],
+	],
+	'3D': [
+		['A, D, S', 'Add, Delete, Select mode'],
+		['Shift + click', 'delete, in any mode'],
+		['hold Space', 'rotation gizmo of the object'],
+		['drag', 'turn the view'],
+		['click an axis (corner gizmo)', 'look along it'],
+	],
+	'2D': [
+		['T, R', 'translate, rotate the selected patch'],
+		['Esc', 'deselect'],
+		['Shift + click a cut edge', 'move its flap to the other side'],
+		['Alt + click an edge', 'select its number, to place it'],
+		['drag', 'pan'],
+	],
+	'3D (SVG)': [
+		['click a patch', 'explode / attach it (with Shift: its group)'],
+		['Ctrl + click a patch', 'hide it (with Shift: its group)'],
+		['drag', 'turn the view'],
+		['click an axis (corner gizmo)', 'look along it'],
+	],
+};
+
+export class Help {
+	constructor() {
+		this.hint = document.querySelector('#hint span');
+		this.panel = document.getElementById('shortcuts');
+		this.panel.innerHTML = '<table>' + Object.entries(SHORTCUTS).map(([view, rows]) =>
+			`<tr><th colspan="2">${view}</th></tr>` + rows.map(([keys, action]) => `<tr><td>${keys}</td><td>${action}</td></tr>`).join('')).join('') + '</table>';
+		const button = document.querySelector('#hint button');
+		button.addEventListener('click', () => {
+			this.toggle();
+			button.blur(); // Space stays a shortcut
+		});
+	}
+
+	get open() { return !this.panel.hidden; }
+	toggle(open = !this.open) { this.panel.hidden = !open; }
+
+	/// layout: see LAYOUTS (side by side: the line of the 3D edit mode)
+	update(layout, editMode) {
+		this.hint.textContent = HINTS[layout] ?? HINTS[editMode];
+	}
+}

@@ -16,6 +16,7 @@ import { ViewSvg3D } from './viewSvg3d.js';
 import { TrackballControls } from './trackball.js';
 import { AxisGizmo } from './axisGizmo.js';
 import { createGui } from './gui.js';
+import { Help } from './help.js';
 
 const MESH_PRESETS = Object.fromEntries(
 	Object.entries(presets).map(([name, off]) => [name.replace(/_off$/, ''), off]));
@@ -33,15 +34,6 @@ const DEG = Math.PI / 180;
 
 /// views, in the order of the Tab key: name in the sidebar -> state.layout
 const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
-
-const HELP = {
-	Add: '3D · Add: click a grey face to start a patch · click an edge next to a patch to extend it',
-	Delete: '3D · Delete: click a face to remove it and all its children (a root removes the whole patch)',
-	Select: '3D · Select: click a face to select its patch',
-	keys3D: '3D · hold Shift: click deletes · hold G: click a patch to move it to the selected group · hold Space: rotation gizmo · drag: turn (trackball), right drag: pan · click an axis of the corner gizmo to look along it',
-	'2D': '2D: click a patch to move it (T: translate, R: rotate, Esc: deselect) · hold G: click a patch to move it to the selected group · Shift+click a cut edge to flip its flap · Alt+click an edge to place its number · drag to pan, wheel to zoom',
-	svg: '3D (SVG): drag to turn (trackball), right drag to pan, wheel to zoom · click an axis of the corner gizmo to look along it · hold G: click a patch to move it to the selected group · click a patch to explode / attach it, Shift+click: its group · Ctrl+click to hide it, Ctrl+Shift+click: its group · check boxes: show and explode groups and patches',
-};
 
 /// settings saved with a project, reset when another mesh is loaded (the paper, a printer setting, is kept)
 const PROJECT_DEFAULTS = {
@@ -124,7 +116,7 @@ class App {
 
 		this.views = document.getElementById('views');
 		this.status = document.getElementById('status');
-		this.help = document.getElementById('help');
+		this.help = new Help();
 		this.raycaster = new THREE.Raycaster();
 
 		this.setup3D();
@@ -587,16 +579,8 @@ class App {
 			this.transform.detach();
 			this.view2D.clear();
 		}
-		this.updateHelp();
+		this.help.update(layout, this.state.editMode);
 		this.gui?.refresh();
-	}
-
-	updateHelp() {
-		const lines = [];
-		if (this.show3D) lines.push(HELP[this.state.editMode], HELP.keys3D);
-		if (this.show2D) lines.push(HELP['2D']);
-		if (this.showSvg) lines.push(HELP.svg);
-		this.help.textContent = lines.join('\n');
 	}
 
 	rebuild2D(frame = false) {
@@ -704,16 +688,10 @@ class App {
 		const size = box.getSize(new THREE.Vector3());
 		const w = this.vp2D.width || window.innerWidth, h = this.vp2D.height || window.innerHeight;
 		const aspect = w / h;
-		// keep the content out of the part of the pane covered by the sidebar
-		const rect = this.vp2D.pane.getBoundingClientRect();
-		const guiLeft = window.innerWidth - (this.gui?.domElement.offsetWidth ?? 0);
-		const sidebar = THREE.MathUtils.clamp(rect.right - guiLeft, 0, w * 0.5);
-		const freeAspect = (w - sidebar) / h;
-		const half = Math.max(size.y, size.x / freeAspect) * 0.6;
-		const shift = (sidebar / w) * half * aspect; // world units
+		const half = Math.max(size.y, size.x / aspect) * 0.6;
 		Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half, zoom: 1 });
-		camera.position.set(center.x + shift, center.y, 10);
-		this.orbit2D.target.set(center.x + shift, center.y, 0);
+		camera.position.set(center.x, center.y, 10);
+		this.orbit2D.target.set(center.x, center.y, 0);
 		camera.updateProjectionMatrix();
 		this.orbit2D.update();
 	}
@@ -727,6 +705,11 @@ class App {
 		if (e.target.tagName === 'SELECT' && key.length === 1 && !e.ctrlKey && !e.metaKey) {
 			e.preventDefault();
 			e.target.blur();
+		}
+		if (key === '?') this.help.toggle();
+		if (key === 'escape' && this.help.open) {
+			this.help.toggle(false);
+			return;
 		}
 		if (key === 'g') this.gHeld = true;
 		if (key === 'shift') {
@@ -772,7 +755,7 @@ class App {
 
 	setEditMode(mode) {
 		this.state.editMode = mode;
-		this.updateHelp();
+		this.help.update(this.state.layout, mode);
 		this.gui?.refresh();
 	}
 
