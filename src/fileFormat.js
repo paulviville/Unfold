@@ -1,5 +1,6 @@
 import { MeshModel, parseOff } from './meshModel.js';
-import { PatchGraph, LABEL_ANCHORS } from './patchGraph.js';
+import { PatchGraph, LABEL_ANCHORS, EDGE_GAP } from './patchGraph.js';
+import { CALLOUT_MODES } from './callouts.js';
 
 /**
  * Project file format (".off", still a valid OFF file).
@@ -21,7 +22,7 @@ import { PatchGraph, LABEL_ANCHORS } from './patchGraph.js';
  *   # view3d <rx> <ry> <rz>              (object rotation in the 3D view, degrees)
  *   # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...   (groups A, B, C… in this order; none: all patches in A)
  *   # patchview <patchId> <shown 0|1> <exploded 0|1>   (3D (SVG) view, only for non-default patches)
- *   # svg3d <color|grey> <outlines|all|none> <explode distance, fraction of the mesh size> [<show rest of mesh 0|1> [<group explode distance>]]
+ *   # svg3d <color|grey> <outlines|all|none> <explode distance, fraction of the mesh size> [<show rest of mesh 0|1> [<group explode distance> [<patch numbers merged|patches|none> <size px> [<whole mesh 0|1>]]]]
  *   # pages <paper> <portrait|landscape> <margin mm>  (page grid used by the PDF export)
  *
  * Faces are indexed by their order in the file, edges by order of first
@@ -45,7 +46,7 @@ export function saveProject(graph, settings) {
 	}
 	for (const patch of graph.patches) {
 		const l = patch.labels;
-		if (l.edgeSize !== null || l.patchSize !== null || l.anchor !== 'center' || l.dx || l.dy || l.edgeAlong || l.edgeAway)
+		if (l.edgeSize !== null || l.patchSize !== null || l.anchor !== 'center' || l.dx || l.dy || l.edgeAlong || l.edgeAway !== EDGE_GAP)
 			str += `# labels ${patch.id} ${l.edgeSize ?? '-'} ${l.patchSize ?? '-'} ${l.anchor} ${l.dx} ${l.dy} ${l.edgeAlong} ${l.edgeAway}\n`;
 	}
 	for (const patch of graph.patches) {
@@ -76,7 +77,7 @@ export function saveProject(graph, settings) {
 	if (view.length)
 		str += view.map(p => `# patchview ${p.id} ${p.hidden ? 0 : 1} ${p.exploded ? 1 : 0}\n`).join('');
 	if (settings?.svgShading)
-		str += `# svg3d ${settings.svgShading} ${settings.svgEdges} ${settings.svgExplode} ${settings.svgShowRest === false ? 0 : 1} ${settings.svgGroupExplode ?? 0.3}\n`;
+		str += `# svg3d ${settings.svgShading} ${settings.svgEdges} ${settings.svgExplode} ${settings.svgShowRest === false ? 0 : 1} ${settings.svgGroupExplode ?? 0.3} ${settings.svgLabels ?? 'merged'} ${settings.svgLabelSize ?? 15} ${settings.svgWholeMesh ? 1 : 0}\n`;
 	if (settings?.pageFormat)
 		str += `# pages ${settings.pageFormat} ${settings.pageOrientation} ${settings.pageMargin}\n`;
 	return str;
@@ -116,7 +117,7 @@ export function loadProject(source) {
 					edgeSize: size(edgeSize), patchSize: size(patchSize),
 					anchor: LABEL_ANCHORS.includes(anchor) ? anchor : 'center',
 					dx: parseFloat(dx) || 0, dy: parseFloat(dy) || 0,
-					edgeAlong: parseFloat(edgeAlong) || 0, edgeAway: parseFloat(edgeAway) || 0,
+					edgeAlong: parseFloat(edgeAlong) || 0, edgeAway: edgeAway === undefined ? EDGE_GAP : parseFloat(edgeAway) || 0,
 				};
 				break;
 			}
@@ -143,9 +144,11 @@ export function loadProject(source) {
 				break;
 			}
 			case 'svg3d': {
-				const [svgShading, svgEdges, explode, rest, groupExplode] = parts.slice(1);
-				svg3d = { svgShading, svgEdges, svgExplode: parseFloat(explode) || 0, svgShowRest: rest !== '0' };
+				const [svgShading, svgEdges, explode, rest, groupExplode, labels, labelSize, whole] = parts.slice(1);
+				svg3d = { svgShading, svgEdges, svgExplode: parseFloat(explode) || 0, svgShowRest: rest !== '0', svgWholeMesh: whole === '1' };
 				if (groupExplode !== undefined) svg3d.svgGroupExplode = parseFloat(groupExplode) || 0;
+				if (Object.values(CALLOUT_MODES).includes(labels)) svg3d.svgLabels = labels;
+				if (parseFloat(labelSize) > 0) svg3d.svgLabelSize = parseFloat(labelSize);
 				break;
 			}
 			case 'pages': {

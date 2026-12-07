@@ -94,18 +94,21 @@ class App {
 			// SVG export / 2D view settings
 			scale: 100,          // mm per mesh unit
 			flapHeight: 6,       // mm
-			fontSize: 4,         // mm
+			fontSize: 3.5,       // mm
 			fillFaces: true,
 			pageFormat: 'A4',    // PDF pages: fit or tiled on a paper size
 			pageOrientation: 'portrait',
 			pageMargin: 10,      // mm, unprinted border of each sheet
 			showPages: true,     // page grid in the 2D view
 			// 3D (SVG) view
-			svgShading: 'color', // color | grey
+			svgShading: 'grey',  // color | grey
 			svgEdges: 'outlines', // outlines | all | none
 			svgExplode: 0.15,    // exploded patch offset, fraction of the mesh size
 			svgGroupExplode: 0.3, // exploded group offset, fraction of the mesh size
 			svgShowRest: true,   // faces in no patch drawn in light grey
+			svgWholeMesh: false, // the assembled mesh, all edges in thick black
+			svgLabels: 'merged', // patch numbers: merged (attached patches share one) | patches | none
+			svgLabelSize: 15,    // px
 			fileName: 'unfold',
 		};
 
@@ -393,7 +396,7 @@ class App {
 			return {
 				graph: this.graph,
 				matrix: this.view3D.content.matrixWorld, // mesh space -> world, with the object rotation
-				options: { shading: s.svgShading, edges: s.svgEdges, explode: s.svgExplode * this.mesh.size, groupExplode: s.svgGroupExplode * this.mesh.size, showRest: s.svgShowRest },
+				options: { shading: s.svgShading, edges: s.svgEdges, explode: s.svgExplode * this.mesh.size, groupExplode: s.svgGroupExplode * this.mesh.size, showRest: s.svgShowRest, wholeMesh: s.svgWholeMesh, labels: s.svgLabels, labelSize: s.svgLabelSize },
 			};
 		});
 		// click: explode / attach a patch; Ctrl+click: hide it; with Shift: the same for its group
@@ -421,7 +424,7 @@ class App {
 
 	/// SVG file of the 3D (SVG) view, at the size of the pane
 	exportSvg3D() {
-		if (!this.graph.patches.length) {
+		if (!this.graph.patches.length && !this.state.svgWholeMesh) {
 			this.message('Nothing to export: create a patch first', true);
 			return;
 		}

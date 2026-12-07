@@ -44,7 +44,13 @@ group's offset. Click a patch to explode / attach it, Shift+click for its
 group; Ctrl+click hides the patch, Ctrl+Shift+click its group. The
 "3D (SVG) view" folder sets the shading, the edges drawn (patch outlines, all
 edges or none), whether the faces in no patch are shown (light grey), the explode distances
-(fractions of the mesh size). `File → Export 3D SVG` saves the image as it is
+(fractions of the mesh size). `whole mesh, thick edges` draws the complete
+assembled mesh, whatever is hidden or exploded, with every edge in thick black.
+Patch numbers are listed left of the drawing, each
+with a line to its patch: `A 17/23` is patch 17 of the 23 of group A. Attached
+patches that touch and have consecutive numbers share one (`A 1/23 - 8/23`),
+unless `patch numbers` is set to "every patch"; patches that cannot be seen from
+the viewpoint get none. `File → Export 3D SVG` saves the image as it is
 shown.
 
 **3D object** — hold **Space** to show the rotation gizmo and drag its rings
@@ -67,6 +73,7 @@ to the other side. Drag to pan, wheel to zoom.
 the edge numbers and of the patch number (mm), and where the patch number goes:
 `center` (root face) or outside a corner of the patch (`top-left`, …), plus an
 x / y offset in mm. "Apply to all patches" copies these settings to every patch.
+Edge numbers sit 0.5 mm from their edge by default ("edge nb. from edge").
 They apply to the 2D view, the SVG and the PDF.
 
 **Opening meshes** — `Open mesh / project…` reads `.off` (plain meshes or saved
@@ -111,7 +118,7 @@ mesh); the graph is stored in trailing comment lines. See
 # view3d <rx> <ry> <rz>
 # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...
 # patchview <patchId> <shown 0|1> <exploded 0|1>
-# svg3d <color|grey> <outlines|all|none> <explode distance> [<show rest 0|1> [<group explode distance>]]
+# svg3d <color|grey> <outlines|all|none> <explode distance> [<show rest 0|1> [<group explode distance> [<merged|patches|none> <number size px> [<whole mesh 0|1>]]]]
 # pages <paper> <portrait|landscape> <margin>
 ```
 
@@ -126,6 +133,7 @@ mesh); the graph is stored in trailing comment lines. See
 | `src/unfold.js` | Patch unfolding, cut/fold classification, flaps, numbering, auto layout |
 | `src/view3d.js` / `src/view2d.js` | 3D and 2D rendering |
 | `src/viewSvg3d.js` | 3D (SVG) view: vector rendering of the patches, show / explode list |
+| `src/callouts.js` | Patch numbers of the 3D (SVG) view and their leader lines |
 | `src/printLayout.js` | Printable drawing (mm) shared by the SVG and PDF writers |
 | `src/svgExport.js` | SVG writer |
 | `src/pdfExport.js` | Dependency-free PDF writer |

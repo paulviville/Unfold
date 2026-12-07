@@ -3,6 +3,7 @@ import { PatchGraph, LABEL_ANCHORS, defaultLabels } from './patchGraph.js';
 import { PAGE_FORMATS } from './pdfExport.js';
 import { unfoldPatch, computeEdgeNumbers, edgeKey, edgeLabelSettings } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
+import { CALLOUT_MODES } from './callouts.js';
 
 /**
  * dat.gui sidebar. `refresh()` re-syncs every control with the app state.
@@ -128,6 +129,9 @@ export function createGui(app) {
 	vector.add(state, 'svgGroupExplode', 0, 2, 0.01).name('group explode distance').onChange(redraw);
 	vector.add(state, 'svgExplode', 0, 1, 0.01).name('patch explode distance').onChange(redraw);
 	vector.add(state, 'svgShowRest').name('show rest of mesh').onChange(redraw);
+	vector.add(state, 'svgWholeMesh').name('whole mesh, thick edges').onChange(redraw);
+	vector.add(state, 'svgLabels', CALLOUT_MODES).name('patch numbers').onChange(redraw);
+	vector.add(state, 'svgLabelSize', 6, 40, 1).name('patch number size (px)').onChange(redraw);
 	// groups: "all groups" row of the list in the view
 	vector.add(ui, 'showAll').name('Show all groups and patches');
 	vector.add(ui, 'explodeAll').name('Explode all patches');

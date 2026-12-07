@@ -9,8 +9,9 @@ import * as THREE from '../CMapJS/Libs/three.module.js';
  * then shifted by edgeAlong mm along the edge and edgeAway mm into the face.
  */
 export const LABEL_ANCHORS = ['center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+export const EDGE_GAP = 0.5; // mm, default gap between an edge and its number
 export function defaultLabels() {
-	return { edgeSize: null, patchSize: null, anchor: 'center', dx: 0, dy: 0, edgeAlong: 0, edgeAway: 0 };
+	return { edgeSize: null, patchSize: null, anchor: 'center', dx: 0, dy: 0, edgeAlong: 0, edgeAway: EDGE_GAP };
 }
 
 /**

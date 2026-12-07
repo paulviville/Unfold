@@ -1,6 +1,7 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { TrackballControls } from './trackball.js';
 import { AxisGizmo } from './axisGizmo.js';
+import { patchCallouts, calloutsSvg } from './callouts.js';
 
 /**
  * "3D (SVG)" view: the patches of the mesh drawn as a vector image, seen
@@ -62,7 +63,9 @@ export function explodeDirection(graph, patchId) {
  * SVG markup of the visible patches.
  * @param matrix mesh space -> world (object rotation of the 3D view)
  * @param options {shading, edges, explode (patch offset, mesh units), groupExplode (group offset, mesh units),
- *   showRest (faces in no patch, light grey), background}
+ *   showRest (faces in no patch, light grey), background,
+ *   wholeMesh (every face, assembled, hidden and exploded ignored, with all edges in thick black),
+ *   labels (CALLOUT_MODES), labelSize (px), labelLeft (px kept free left of the labels)}
  */
 export function renderPatchesSvg(graph, camera, width, height, matrix, options) {
 	const mesh = graph.mesh;
@@ -75,14 +78,15 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 	const normalMatrix = new THREE.Matrix3().getNormalMatrix(view);
 	const fmt = x => (Math.round(x * 100) / 100).toString();
 
+	const whole = options.wholeMesh;
 	const faces = [];
 	// patches, then (optionally) the faces in no patch, as a pseudo patch in light grey
 	// a patch moves with its exploded group, plus its own offset when exploded inside the group
 	const groupOffset = new Map(graph.groups.map(g => [g.id,
-		g.exploded && options.groupExplode ? groupExplodeDirection(graph, g.id).multiplyScalar(options.groupExplode) : null]));
+		g.exploded && options.groupExplode && !whole ? groupExplodeDirection(graph, g.id).multiplyScalar(options.groupExplode) : null]));
 	const shownGroup = id => !graph.getGroup(id)?.hidden;
-	const groups = graph.patches.filter(p => !p.hidden && shownGroup(p.group)).map(patch => {
-		const own = patch.exploded && options.explode ? explodeDirection(graph, patch.id).multiplyScalar(options.explode) : null;
+	const groups = graph.patches.filter(p => whole || (!p.hidden && shownGroup(p.group))).map(patch => {
+		const own = patch.exploded && options.explode && !whole ? explodeDirection(graph, patch.id).multiplyScalar(options.explode) : null;
 		const group = groupOffset.get(patch.group);
 		return {
 			id: patch.id,
@@ -91,10 +95,10 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 			offset: own && group ? own.add(group) : own ?? group ?? null,
 		};
 	});
-	if (options.showRest) {
+	if (options.showRest || whole) {
 		const rest = [];
 		for (let f = 0; f < mesh.nbFaces; ++f) if (graph.facePatch[f] === null) rest.push(f);
-		groups.push({ id: null, faces: rest, color: REST, offset: null });
+		groups.push({ id: null, faces: rest, color: whole && options.shading === 'grey' ? GREY : REST, offset: null });
 	}
 	for (const patch of groups) {
 		const offset = patch.offset;
@@ -132,6 +136,13 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 		const rest = face.patch === null;
 		// the stroke in the fill color closes the hairline gaps between faces
 		out.push(`<polygon${rest ? '' : ` data-patch="${face.patch}"`} points="${points}" fill="${hex}" stroke="${hex}" stroke-width="0.6" stroke-linejoin="round"/>`);
+		if (whole) {
+			for (const { i, j } of face.edges) {
+				const [x1, y1] = face.screen[i], [x2, y2] = face.screen[j];
+				out.push(`<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>`);
+			}
+			continue;
+		}
 		if (options.edges === 'none') continue;
 		if (rest) {
 			// faces in no patch: thin grey edges only
@@ -150,6 +161,8 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 				: `<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#111" stroke-width="1.3" stroke-linecap="round"/>`);
 		}
 	}
+	if (options.labels && options.labels !== 'none')
+		out.push(calloutsSvg(patchCallouts(graph, faces, options.labels, width, height), faces, width, height, options));
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${out.join('\n')}\n</svg>`;
 }
 
@@ -210,7 +223,9 @@ export class ViewSvg3D {
 		this.camera.aspect = width / height;
 		this.camera.updateProjectionMatrix();
 		const { graph, matrix, options } = this.source();
-		return renderPatchesSvg(graph, this.camera, width, height, matrix, { ...options, ...extra });
+		// the labels stay clear of the patch list
+		const labelLeft = this.list ? this.list.offsetLeft + this.list.offsetWidth : 0;
+		return renderPatchesSvg(graph, this.camera, width, height, matrix, { labelLeft, ...options, ...extra });
 	}
 
 	/**
