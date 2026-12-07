@@ -27,6 +27,7 @@ function niceScale(x) {
 }
 
 const CLICK_TOLERANCE = 5; // px
+const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
 const DEG = Math.PI / 180;
 
 export const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
@@ -38,6 +39,21 @@ const HELP = {
 	keys3D: '3D · hold Shift: click deletes · hold G: click a patch to move it to the selected group · hold Space: rotation gizmo · drag: turn (trackball), right drag: pan · click an axis of the corner gizmo to look along it',
 	'2D': '2D: click a patch to move it (T: translate, R: rotate, Esc: deselect) · hold G: click a patch to move it to the selected group · Shift+click a cut edge to flip its flap · Alt+click an edge to place its number · drag to pan, wheel to zoom',
 	svg: '3D (SVG): drag to turn (trackball), right drag to pan, wheel to zoom · click an axis of the corner gizmo to look along it · hold G: click a patch to move it to the selected group · click a patch to explode / attach it, Shift+click: its group · Ctrl+click to hide it, Ctrl+Shift+click: its group · check boxes: show and explode groups and patches',
+};
+
+/// settings saved with a project, reset when another mesh is loaded (the paper, a printer setting, is kept)
+const PROJECT_DEFAULTS = {
+	flapHeight: 6,       // mm
+	fontSize: 3.5,       // mm
+	// 3D (SVG) view
+	svgShading: 'grey',  // color | grey
+	svgEdges: 'outlines', // outlines | all | none
+	svgExplode: 0.15,    // exploded patch offset, fraction of the mesh size
+	svgGroupExplode: 0.3, // exploded group offset, fraction of the mesh size
+	svgShowRest: true,   // faces in no patch drawn in light grey
+	svgWholeMesh: false, // the assembled mesh, all edges in thick black
+	svgLabels: 'merged', // patch numbers: merged (attached patches share one) | patches | none
+	svgLabelSize: 15,    // px
 };
 
 /// A canvas with its own renderer, scene and camera
@@ -93,22 +109,13 @@ class App {
 			rotateGizmo: false,
 			// SVG export / 2D view settings
 			scale: 100,          // mm per mesh unit
-			flapHeight: 6,       // mm
-			fontSize: 3.5,       // mm
 			fillFaces: true,
 			pageFormat: 'A4',    // PDF pages: fit or tiled on a paper size
 			pageOrientation: 'portrait',
 			pageMargin: 10,      // mm, unprinted border of each sheet
 			showPages: true,     // page grid in the 2D view
-			// 3D (SVG) view
-			svgShading: 'grey',  // color | grey
-			svgEdges: 'outlines', // outlines | all | none
-			svgExplode: 0.15,    // exploded patch offset, fraction of the mesh size
-			svgGroupExplode: 0.3, // exploded group offset, fraction of the mesh size
-			svgShowRest: true,   // faces in no patch drawn in light grey
-			svgWholeMesh: false, // the assembled mesh, all edges in thick black
-			svgLabels: 'merged', // patch numbers: merged (attached patches share one) | patches | none
-			svgLabelSize: 15,    // px
+			...PROJECT_DEFAULTS,
+			preset: '',          // example mesh loaded, '' for a file
 			fileName: 'unfold',
 		};
 
@@ -122,9 +129,12 @@ class App {
 		this.setupSvg();
 		window.addEventListener('keydown', e => this.onKey(e));
 		window.addEventListener('keyup', e => this.onKeyUp(e));
+		// dropdowns and check boxes give the keyboard back to the shortcuts once used
+		// (before their own handler: dat.gui doesn't update a focused dropdown)
+		document.addEventListener('change', e => { if (!isTextField(e.target)) e.target.blur(); }, true);
 		window.addEventListener('blur', () => { this.spaceHeld = this.shiftHeld = this.gHeld = false; this.updateGizmo3D(); });
 
-		this.load(MESH_PRESETS.dodecahedron, 'dodecahedron.off');
+		this.loadPreset('dodecahedron');
 		this.gui = createGui(this);
 		this.setLayout('3D');
 		this.animate();
@@ -282,8 +292,16 @@ class App {
 
 	// ---------- model ----------
 
+	/// loads an example mesh; asks first when patches would be lost
+	loadPreset(name) {
+		if (MESH_PRESETS[name] && (!this.graph?.patches.length ||
+			confirm(`Replace the current project with the example "${name}"? Unsaved changes are lost.`)))
+			this.load(MESH_PRESETS[name], name + '.off', name);
+		else this.gui?.refresh();
+	}
+
 	/// source: OFF string, or the raw content (ArrayBuffer) of a mesh file of any supported format
-	load(source, name) {
+	load(source, name, preset = '') {
 		let result;
 		try {
 			result = loadProject(typeof source === 'string' ? source : parseMeshFile(name, source));
@@ -294,16 +312,16 @@ class App {
 		this.mesh = result.mesh;
 		this.graph = result.graph;
 		this.state.fileName = name.replace(/\.[^.]*$/, '');
-		if (result.settings) Object.assign(this.state, result.settings);
-		if (result.svg3d) Object.assign(this.state, result.svg3d);
-		if (result.pages) Object.assign(this.state, result.pages);
-		else this.state.scale = niceScale(200 / this.mesh.size); // about 20 cm across
+		this.state.preset = preset;
+		Object.assign(this.state, PROJECT_DEFAULTS, { scale: niceScale(200 / this.mesh.size) }, // about 20 cm across
+			result.settings, result.svg3d, result.pages);
 		Object.assign(this.state, { selected: this.graph.patches[0]?.id ?? null, selectedEdge: null });
 		this.graph.onChange(() => this.onGraphChange());
 		this.view3D.setModel(this.mesh, this.graph);
 		this.setRotation(result.rotation ?? { x: 0, y: 0, z: 0 });
 		this.frame3D();
 		if (this.show2D) this.rebuild2D(true);
+		this.viewSvg.placed = false;
 		if (this.showSvg) {
 			// new mesh: reset the vector view's camera to the 3D view's framing
 			this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
@@ -428,6 +446,8 @@ class App {
 			this.message('Nothing to export: create a patch first', true);
 			return;
 		}
+		// not opened yet for this mesh: seen from the 3D view's viewpoint
+		if (!this.viewSvg.placed) this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
 		const pane = this.viewSvg.pane;
 		const w = pane.clientWidth || 1200, h = pane.clientHeight || 900;
 		const svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + this.viewSvg.markup(w, h, { background: '#ffffff' });
@@ -627,8 +647,13 @@ class App {
 	// ---------- interaction ----------
 
 	onKey(e) {
-		if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+		if (isTextField(e.target)) return;
 		const key = e.key.toLowerCase();
+		// a dropdown still focused (closed without a change) must not react to the shortcut letters
+		if (e.target.tagName === 'SELECT' && key.length === 1 && !e.ctrlKey && !e.metaKey) {
+			e.preventDefault();
+			e.target.blur();
+		}
 		if (key === 'g') this.gHeld = true;
 		if (key === 'shift') {
 			this.shiftHeld = true;

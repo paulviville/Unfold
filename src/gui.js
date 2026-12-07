@@ -14,7 +14,8 @@ export function createGui(app) {
 
 	// proxy object holding values that are not plain state fields
 	const ui = {
-		preset: 'dodecahedron',
+		get preset() { return state.preset; }, // the loaded example, until another one is confirmed
+		set preset(name) { app.loadPreset(name); },
 		patch: '',
 		color: '#ffffff',
 		patchCount: '',
@@ -99,9 +100,8 @@ export function createGui(app) {
 
 	// ----- File -----
 	const file = gui.addFolder('File');
-	file.add(ui, 'preset', Object.keys(app.presets)).name('example mesh').onChange(name => {
-		app.load(app.presets[name], name + '.off');
-	});
+	const presets = { '—': '', ...Object.fromEntries(Object.keys(app.presets).map(name => [name, name])) };
+	file.add(ui, 'preset', presets).name('example mesh');
 	file.add(ui, 'open').name('Open mesh / project…');
 	file.add(ui, 'save').name('Save project (.off)');
 	file.add(ui, 'exportSvg').name('Export SVG');
@@ -215,7 +215,7 @@ export function createGui(app) {
 	const rebuild = () => app.show2D && app.rebuild2D();
 	svg.add(state, 'scale').min(1e-6).name('scale (mm / unit)').onFinishChange(rebuild);
 	svg.add(state, 'flapHeight', 0, 30).name('flap height (mm)').onFinishChange(rebuild);
-	svg.add(state, 'fontSize', 1, 20).name('default label size (mm)').onFinishChange(rebuild);
+	svg.add(state, 'fontSize', 1, 20).name('default label size (mm)').onFinishChange(() => { rebuild(); refresh(); });
 	svg.add(state, 'fillFaces').name('fill faces with color');
 
 	const selectedPatch = () => (state.selected !== null ? app.graph.getPatch(state.selected) : null);

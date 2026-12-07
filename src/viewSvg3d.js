@@ -185,6 +185,7 @@ export class ViewSvg3D {
 			(dir, up) => this.controls.align(dir, up));
 		this.controls.addEventListener('change', () => this.requestRender());
 		new ResizeObserver(() => this.requestRender()).observe(pane);
+		this.placed = false; // has a viewpoint on the current mesh (see copyView)
 		this.pending = false;
 	}
 
@@ -198,6 +199,7 @@ export class ViewSvg3D {
 		this.camera.near = camera.near;
 		this.camera.far = camera.far;
 		this.controls.target.copy(target);
+		this.placed = true;
 		this.controls.update();
 		this.requestRender();
 	}
