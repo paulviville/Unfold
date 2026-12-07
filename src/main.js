@@ -7,6 +7,7 @@ import { loadProject, saveProject } from './fileFormat.js';
 import { exportSvg } from './svgExport.js';
 import { exportPdf } from './pdfExport.js';
 import { parseMeshFile, MESH_EXTENSIONS } from './meshFormats.js';
+import { PatchGraph, defaultLabels } from './patchGraph.js';
 import { autoArrange, unfoldAll, edgeKey } from './unfold.js';
 import { pageSpec, patchPrintBox, crossesPages, arrangeOnPages } from './pageGrid.js';
 import { View3D } from './view3d.js';
@@ -30,7 +31,8 @@ const CLICK_TOLERANCE = 5; // px
 const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
 const DEG = Math.PI / 180;
 
-export const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
+/// views, in the order of the Tab key: name in the sidebar -> state.layout
+const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
 
 const HELP = {
 	Add: '3D · Add: click a grey face to start a patch · click an edge next to a patch to extend it',
@@ -97,6 +99,7 @@ class Viewport {
 class App {
 	constructor() {
 		this.presets = MESH_PRESETS;
+		this.layouts = LAYOUTS;
 		this.state = {
 			layout: '3D',        // '3D' | '2D' | 'split' | 'svg'
 			editMode: 'Add',
@@ -143,6 +146,7 @@ class App {
 	get show3D() { return this.state.layout === '3D' || this.state.layout === 'split'; }
 	get show2D() { return this.state.layout === '2D' || this.state.layout === 'split'; }
 	get showSvg() { return this.state.layout === 'svg'; }
+	get selectedPatch() { return this.graph.getPatch(this.state.selected) ?? null; }
 
 	// ---------- 3D viewport ----------
 
@@ -324,7 +328,7 @@ class App {
 		this.viewSvg.placed = false;
 		if (this.showSvg) {
 			// new mesh: reset the vector view's camera to the 3D view's framing
-			this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
+			this.copyViewpoint();
 			this.updateSvg();
 		}
 		this.gui?.refresh();
@@ -376,6 +380,76 @@ class App {
 		this.message(`${from} moved to group ${g.groupLabel(target)}: now ${g.patchLabel(id)}`);
 	}
 
+	// ----- selected patch and group (sidebar) -----
+
+	setSelectedPatchGroup(groupId) {
+		if (!this.selectedPatch) return;
+		this.graph.activeGroup = groupId;
+		// a move refreshes the sidebar through the graph change
+		if (!this.graph.setPatchGroup(this.state.selected, groupId)) this.gui.refresh();
+	}
+
+	deletePatch() {
+		if (this.selectedPatch) this.graph.removePatch(this.state.selected);
+	}
+
+	deleteAllPatches() {
+		if (this.graph.patches.length && confirm('Remove all patches?')) this.graph.clear();
+	}
+
+	/// the new group becomes the group of new patches, and takes the selected patch
+	newGroup() {
+		const g = this.graph;
+		g.activeGroup = g.createGroup(true).id;
+		if (this.selectedPatch) g.setPatchGroup(this.state.selected, g.activeGroup);
+		else g.notify();
+	}
+
+	deleteGroup() {
+		const g = this.graph;
+		const id = g.activeGroup;
+		const n = g.groupPatches(id).length;
+		if (g.groups.length < 2) { this.message('The last group cannot be deleted', true); return; }
+		if (n && !confirm(`Delete group ${g.groupLabel(id)}? Its ${n} patch(es) move to another group.`)) return;
+		g.removeGroup(id);
+	}
+
+	// ----- labels -----
+
+	/// sets a label setting of the selected patch (see defaultLabels)
+	setPatchLabel(field, value) {
+		const patch = this.selectedPatch;
+		if (!patch) return;
+		patch.labels[field] = value;
+		this.updatePatchLabels(patch.id, !['anchor', 'dx', 'dy'].includes(field));
+	}
+
+	resetPatchLabels() {
+		const patch = this.selectedPatch;
+		if (!patch) return;
+		patch.labels = defaultLabels();
+		patch.edgeLabels = {};
+		this.updatePatchLabels(patch.id, true);
+		this.gui.refresh();
+	}
+
+	/// copies the label settings of the selected patch to every patch
+	copyLabelsToAll() {
+		const patch = this.selectedPatch;
+		if (!patch) return;
+		this.graph.patches.forEach(p => { p.labels = { ...patch.labels }; });
+		this.updatePatchLabels(patch.id, true);
+	}
+
+	/// the selected edge number follows the patch settings again
+	resetEdgeLabel() {
+		const patch = this.selectedPatch;
+		if (!patch || !this.state.selectedEdge) return;
+		delete patch.edgeLabels[this.state.selectedEdge];
+		if (this.show2D) this.rebuild2D();
+		this.gui.refresh();
+	}
+
 	/// selects the edge number edgeKey(face, edge) of the selected patch (null: none)
 	selectEdge(key) {
 		this.selectPatch(this.state.selected, key);
@@ -402,7 +476,23 @@ class App {
 		this.updateSvg();
 	}
 
+	randomPatchColor() {
+		this.setPatchColor(this.state.selected, PatchGraph.randomColor());
+		this.gui.refresh();
+	}
+
 	// ---------- views ----------
+
+	setSkeletonVisible(on) {
+		this.view3D.showSkeleton = on;
+		this.view3D.updateSkeleton();
+	}
+
+	/// called when the scale, the flap height or the default label size change
+	updatePrintSettings() {
+		if (this.show2D) this.rebuild2D();
+		this.gui.refresh();
+	}
 
 	// ----- 3D (SVG) view -----
 
@@ -447,17 +537,16 @@ class App {
 			return;
 		}
 		// not opened yet for this mesh: seen from the 3D view's viewpoint
-		if (!this.viewSvg.placed) this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
+		if (!this.viewSvg.placed) this.copyViewpoint();
 		const pane = this.viewSvg.pane;
 		const w = pane.clientWidth || 1200, h = pane.clientHeight || 900;
 		const svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + this.viewSvg.markup(w, h, { background: '#ffffff' });
 		this.download(svg, this.state.fileName + '-3d.svg', 'image/svg+xml');
 	}
 
-	/// patches shown or exploded in the 3D (SVG) view
-	setAllPatches(field, value) {
-		this.graph.patches.forEach(p => { p[field] = value; });
-		this.updateSvg();
+	/// the 3D (SVG) view takes the viewpoint of the 3D view
+	copyViewpoint() {
+		this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
 	}
 
 	/// called when the label settings of a patch change
@@ -486,7 +575,7 @@ class App {
 		this.vp2D.pane.classList.toggle('hidden', !this.show2D);
 		this.viewSvg.pane.classList.toggle('hidden', !this.showSvg);
 		// the vector view starts from the viewpoint of the 3D view
-		if (this.showSvg && !wasSvg) this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
+		if (this.showSvg && !wasSvg) this.copyViewpoint();
 		this.updateSvg();
 		this.vp3D.resize();
 		this.vp2D.resize();
@@ -500,21 +589,6 @@ class App {
 		}
 		this.updateHelp();
 		this.gui?.refresh();
-	}
-
-	/// redraws every visible view from the current project (2D rebuilt and framed, 3D (SVG) from the 3D viewpoint)
-	refreshViews() {
-		this.view3D.update();
-		if (this.show2D) this.rebuild2D(true);
-		if (this.showSvg) this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
-		this.updateSvg();
-		this.gui?.refresh();
-	}
-
-	/// all groups and patches shown in the 3D (SVG) view
-	showAll() {
-		this.graph.groups.forEach(g => { g.hidden = false; });
-		this.setAllPatches('hidden', false);
 	}
 
 	updateHelp() {
@@ -677,9 +751,8 @@ class App {
 			if (key === 's') this.setEditMode('Select');
 		}
 		if (key === 'tab') {
-			// cycles 3D -> 2D -> side by side -> 3D (SVG)
 			e.preventDefault();
-			const order = ['3D', '2D', 'split', 'svg'];
+			const order = Object.values(LAYOUTS);
 			this.setLayout(order[(order.indexOf(this.state.layout) + 1) % order.length]);
 		}
 	}

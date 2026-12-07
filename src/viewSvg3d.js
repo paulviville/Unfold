@@ -231,8 +231,9 @@ export class ViewSvg3D {
 	}
 
 	/**
-	 * Patch list shown over the view: one row per patch with "show" and
-	 * "explode" check boxes. onChange() is called after any change.
+	 * Patch list shown over the view: one row per group and patch with "show"
+	 * and "explode" check boxes, then buttons exploding / attaching every
+	 * patch. onChange() is called after any change.
 	 */
 	updateList(graph, onChange) {
 		if (!this.list) {
@@ -260,8 +261,15 @@ export class ViewSvg3D {
 			? `<table><tr><th></th><th>show</th><th>explode</th></tr>` +
 				row(['<i>all groups</i>', box('all', '', 'shown', used.every(g => !g.hidden) && graph.patches.every(p => !p.hidden)),
 					box('all', '', 'exploded', used.every(g => g.exploded))], 'group') +
-				rows.join('') + '</table>'
+				rows.join('') + '</table><div class="buttons">patches: ' +
+				'<button data-explode="1">explode all</button> <button data-explode="">attach all</button></div>'
 			: '<i>no patches</i>';
+		this.list.onclick = e => {
+			const explode = e.target.dataset.explode;
+			if (explode === undefined) return;
+			graph.patches.forEach(p => { p.exploded = !!explode; });
+			onChange();
+		};
 		this.list.onchange = e => {
 			const { kind, id, field } = e.target.dataset;
 			if (!field) return;
