@@ -1,7 +1,8 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { TrackballControls } from './trackball.js';
 import { AxisGizmo } from './axisGizmo.js';
-import { patchCallouts, calloutsSvg } from './callouts.js';
+import { patchCallouts, calloutItems, calloutsSvg } from './callouts.js';
+import { itemsSvg, escapeXml } from './drawing.js';
 
 /**
  * "3D (SVG)" view: the patches of the mesh drawn as a vector image, seen
@@ -10,16 +11,21 @@ import { patchCallouts, calloutsSvg } from './callouts.js';
  * Faces are projected and drawn back to front (painter's algorithm), each
  * followed by its edges, so the image is a plain SVG that can be exported
  * (e.g. for assembly instructions). Per patch, `patch.hidden` removes it
- * and `patch.exploded` pushes it away from the mesh by `explode`.
+ * and `patch.exploded` pushes it away from the centroid of its group.
  */
 
 export const SVG3D_SHADING = ['color', 'grey'];
 export const SVG3D_EDGES = ['outlines', 'all', 'none'];
 
-const GREY = '#d9d9d9';
-const REST = '#f2f2f2'; // faces in no patch
 const LIGHT = new THREE.Vector3(-0.4, 0.6, 1).normalize(); // view space, from the upper left
-const AMBIENT = 0.35;
+/// shading: ambient light, and brightness of the back of the faces
+const STRONG = { ambient: 0.35, back: 0.6 };
+/// of the greys: they stay light, so that the edges stand out and little ink is used
+const SOFT = { ambient: 0.87, back: 0.9 };
+const GREY = '#f8f8f8';
+const REST = '#ffffff';       // faces in no patch
+const WHOLE_GREY = '#d9d9d9'; // whole mesh, with the strong shading
+const WHOLE_REST = '#f2f2f2';
 
 const meshCenter = mesh => {
 	const box = new THREE.Box3();
@@ -43,31 +49,71 @@ export function groupExplodeDirection(graph, groupId) {
 	return dir.lengthSq() > 1e-12 ? dir.normalize() : dir;
 }
 
-/// direction in which a patch moves when exploded (mesh space)
-export function explodeDirection(graph, patchId) {
-	const mesh = graph.mesh;
-	const faces = graph.patchFaces(patchId);
-	const n = new THREE.Vector3();
-	const c = new THREE.Vector3();
+/// total area of some faces and their area-weighted center
+function centroid(mesh, faces) {
+	const center = new THREE.Vector3(), n = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+	let area = 0;
 	for (const f of faces) {
-		n.add(mesh.faceNormal[f]);
-		c.add(mesh.faceCenter[f]);
+		const pts = mesh.faceDarts(f).map(d => mesh.vertexPos(d));
+		n.set(0, 0, 0);
+		for (let i = 2; i < pts.length; ++i)
+			n.add(a.subVectors(pts[i - 1], pts[0]).cross(b.subVectors(pts[i], pts[0])));
+		const w = n.length() / 2;
+		center.addScaledVector(mesh.faceCenter[f], w);
+		area += w;
 	}
-	// average normal, unless the patch wraps around the mesh: then from the mesh center
-	if (n.length() > faces.length * 0.3) return n.normalize();
-	const dir = c.divideScalar(faces.length).sub(meshCenter(mesh));
-	return dir.lengthSq() > 1e-12 ? dir.normalize() : n.normalize();
+	return { area, center: area > 0 ? center.divideScalar(area) : center };
 }
 
 /**
- * SVG markup of the visible patches.
- * @param matrix mesh space -> world (object rotation of the 3D view)
- * @param options {shading, edges, explode (patch offset, mesh units), groupExplode (group offset, mesh units),
- *   showRest (faces in no patch, light grey), background,
- *   wholeMesh (every face, assembled, hidden and exploded ignored, with all edges in thick black),
- *   labels (CALLOUT_MODES), labelSize (px), labelLeft (px kept free left of the labels)}
+ * Moves of the patches of a group when exploded (mesh space, for an explode
+ * distance of 1): the patches spread around the centroid of the group, each in
+ * proportion to its distance from it, so that patches behind one another also
+ * separate. The farthest one moves by the whole distance.
+ * @returns Map patch id -> THREE.Vector3
  */
-export function renderPatchesSvg(graph, camera, width, height, matrix, options) {
+export function patchExplodeOffsets(graph, groupId) {
+	const mesh = graph.mesh;
+	const patches = graph.groupPatches(groupId).map(p => {
+		const faces = graph.patchFaces(p.id);
+		return { id: p.id, faces, ...centroid(mesh, faces) };
+	});
+	const total = patches.reduce((s, p) => s + p.area, 0);
+	const center = patches.reduce((s, p) => s.addScaledVector(p.center, p.area / (total || 1)), new THREE.Vector3());
+	const offsets = patches.map(p => p.center.clone().sub(center));
+	const radius = Math.max(...offsets.map(o => o.length()));
+	return new Map(patches.map((p, i) => {
+		const offset = offsets[i];
+		if (offset.length() > mesh.size * 0.02) return [p.id, offset.divideScalar(radius)];
+		// a patch at the centroid (alone in its group, for instance): along its average normal
+		const n = p.faces.reduce((s, f) => s.add(mesh.faceNormal[f]), new THREE.Vector3());
+		return [p.id, n.length() > 1e-6 ? n.normalize() : n];
+	}));
+}
+
+/**
+ * Which patches are shown and exploded, as sets of ids: {shown, hidden, exploded, explodedGroups}.
+ * A patch neither shown nor hidden (created after a view was saved) is drawn like the faces in no patch.
+ */
+export function patchStates(graph) {
+	const isShown = p => !p.hidden && !graph.getGroup(p.group)?.hidden;
+	const ids = list => new Set(list.map(o => o.id));
+	return {
+		shown: ids(graph.patches.filter(isShown)),
+		hidden: ids(graph.patches.filter(p => !isShown(p))),
+		exploded: ids(graph.patches.filter(p => p.exploded)),
+		explodedGroups: ids(graph.groups.filter(g => g.exploded)),
+	};
+}
+
+/**
+ * Faces of the visible patches in image coordinates, farthest first:
+ * [{patch (id or null), depth, screen: [[x, y]…], color, edges}].
+ * @param matrix mesh space -> world (object rotation of the 3D view)
+ * @param options see renderPatchesSvg
+ * @param states see patchStates
+ */
+export function projectFaces(graph, camera, width, height, matrix, options, states) {
 	const mesh = graph.mesh;
 	camera.updateMatrixWorld();
 	const view = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, matrix);
@@ -76,33 +122,39 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 		return [(p.x + 1) / 2 * width, (1 - p.y) / 2 * height];
 	};
 	const normalMatrix = new THREE.Matrix3().getNormalMatrix(view);
-	const fmt = x => (Math.round(x * 100) / 100).toString();
 
 	const whole = options.wholeMesh;
 	const faces = [];
 	// patches, then (optionally) the faces in no patch, as a pseudo patch in light grey
 	// a patch moves with its exploded group, plus its own offset when exploded inside the group
 	const groupOffset = new Map(graph.groups.map(g => [g.id,
-		g.exploded && options.groupExplode && !whole ? groupExplodeDirection(graph, g.id).multiplyScalar(options.groupExplode) : null]));
-	const shownGroup = id => !graph.getGroup(id)?.hidden;
-	const groups = graph.patches.filter(p => whole || (!p.hidden && shownGroup(p.group))).map(patch => {
-		const own = patch.exploded && options.explode && !whole ? explodeDirection(graph, patch.id).multiplyScalar(options.explode) : null;
+		states.explodedGroups.has(g.id) && options.groupExplode && !whole ? groupExplodeDirection(graph, g.id).multiplyScalar(options.groupExplode) : null]));
+	const patchOffsets = new Map(); // of the groups with exploded patches
+	if (options.explode && !whole)
+		for (const p of graph.patches)
+			if (states.exploded.has(p.id) && !patchOffsets.has(p.group)) patchOffsets.set(p.group, patchExplodeOffsets(graph, p.group));
+	const groups = graph.patches.filter(p => whole || states.shown.has(p.id)).map(patch => {
+		const own = states.exploded.has(patch.id) ? patchOffsets.get(patch.group)?.get(patch.id).multiplyScalar(options.explode) : null;
 		const group = groupOffset.get(patch.group);
 		return {
 			id: patch.id,
 			faces: graph.patchFaces(patch.id),
-			color: options.shading === 'grey' ? GREY : patch.color,
+			color: options.shading !== 'grey' ? patch.color : whole ? WHOLE_GREY : GREY,
+			soft: !whole && options.shading === 'grey',
 			offset: own && group ? own.add(group) : own ?? group ?? null,
 		};
 	});
 	if (options.showRest || whole) {
 		const rest = [];
-		for (let f = 0; f < mesh.nbFaces; ++f) if (graph.facePatch[f] === null) rest.push(f);
-		groups.push({ id: null, faces: rest, color: whole && options.shading === 'grey' ? GREY : REST, offset: null });
+		const inPatch = id => id !== null && (whole || states.shown.has(id) || states.hidden.has(id));
+		for (let f = 0; f < mesh.nbFaces; ++f) if (!inPatch(graph.facePatch[f])) rest.push(f);
+		const color = !whole ? REST : options.shading === 'grey' ? WHOLE_GREY : WHOLE_REST;
+		groups.push({ id: null, faces: rest, color, soft: !whole, offset: null });
 	}
 	for (const patch of groups) {
 		const offset = patch.offset;
 		const base = new THREE.Color(patch.color);
+		const { ambient, back } = patch.soft ? SOFT : STRONG;
 		for (const f of patch.faces) {
 			const darts = mesh.faceDarts(f);
 			const pts = darts.map(d => {
@@ -115,55 +167,78 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 			const normal = mesh.faceNormal[f].clone().applyMatrix3(normalMatrix).normalize();
 			// facing the camera when the normal points toward it (camera at the view space origin)
 			const front = normal.dot(center) < 0;
-			const lit = AMBIENT + (1 - AMBIENT) * Math.max(0, (front ? normal : normal.negate()).dot(LIGHT));
-			const color = base.clone().multiplyScalar(front ? lit : lit * 0.6);
+			const lit = ambient + (1 - ambient) * Math.max(0, (front ? normal : normal.negate()).dot(LIGHT));
+			const color = base.clone().multiplyScalar(front ? lit : lit * back);
 			// edges of the face: patch outline, or fold between two faces of the patch
 			const edges = darts.map((d, i) => {
 				const g = mesh.faceOf(mesh.phi2(d));
 				const inner = g >= 0 && graph.facePatch[g] === patch.id;
 				return { i, j: (i + 1) % darts.length, inner };
 			});
-			faces.push({ patch: patch.id, depth: center.z, screen: pts.map(toScreen), color, edges });
+			faces.push({ patch: patch.id, depth: center.z, screen: pts.map(toScreen), color, soft: patch.soft, edges });
 		}
 	}
-	faces.sort((a, b) => a.depth - b.depth); // farthest first
+	return faces.sort((a, b) => a.depth - b.depth); // farthest first
+}
 
+/// drawing items of projected faces, each followed by its edges
+export function faceItems(faces, options) {
 	const out = [];
-	if (options.background) out.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${options.background}"/>`);
 	for (const face of faces) {
 		const hex = '#' + face.color.getHexString();
-		const points = face.screen.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join(' ');
 		const rest = face.patch === null;
+		const line = ({ i, j }, stroke, width, round = false) =>
+			out.push({ type: 'line', a: face.screen[i], b: face.screen[j], stroke, width, round });
 		// the stroke in the fill color closes the hairline gaps between faces
-		out.push(`<polygon${rest ? '' : ` data-patch="${face.patch}"`} points="${points}" fill="${hex}" stroke="${hex}" stroke-width="0.6" stroke-linejoin="round"/>`);
-		if (whole) {
-			for (const { i, j } of face.edges) {
-				const [x1, y1] = face.screen[i], [x2, y2] = face.screen[j];
-				out.push(`<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>`);
-			}
+		out.push({ type: 'polygon', points: face.screen, fill: hex, stroke: hex, width: 0.6, patch: face.patch });
+		if (options.wholeMesh) {
+			face.edges.forEach(e => line(e, '#000', 2.2, true));
 			continue;
 		}
 		if (options.edges === 'none') continue;
 		if (rest) {
 			// faces in no patch: thin grey edges only
-			for (const { i, j } of face.edges) {
-				const [x1, y1] = face.screen[i], [x2, y2] = face.screen[j];
-				out.push(`<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#b4b4b4" stroke-width="0.5"/>`);
-			}
+			face.edges.forEach(e => line(e, '#999999', 0.5));
 			continue;
 		}
-		const fold = '#' + face.color.clone().multiplyScalar(0.7).getHexString();
-		for (const { i, j, inner } of face.edges) {
-			if (inner && options.edges !== 'all') continue;
-			const [x1, y1] = face.screen[i], [x2, y2] = face.screen[j];
-			out.push(inner
-				? `<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="${fold}" stroke-width="0.7"/>`
-				: `<line x1="${fmt(x1)}" y1="${fmt(y1)}" x2="${fmt(x2)}" y2="${fmt(y2)}" stroke="#111" stroke-width="1.3" stroke-linecap="round"/>`);
+		const fold = face.soft ? '#666666' : '#' + face.color.clone().multiplyScalar(0.7).getHexString();
+		for (const e of face.edges) {
+			if (!e.inner) line(e, '#111', 1.3, true);
+			else if (options.edges === 'all') line(e, fold, 0.7);
 		}
 	}
-	if (options.labels && options.labels !== 'none')
-		out.push(calloutsSvg(patchCallouts(graph, faces, options.labels, width, height), faces, width, height, options));
+	return out;
+}
+
+/**
+ * SVG markup of the visible patches.
+ * @param matrix mesh space -> world (object rotation of the 3D view)
+ * @param options {shading, edges, explode (patch offset, mesh units), groupExplode (group offset, mesh units),
+ *   showRest (faces in no patch, light grey), background,
+ *   wholeMesh (every face, assembled, hidden and exploded ignored, with all edges in thick black),
+ *   labels (CALLOUT_MODES), labelSize (px), labelLeft (px kept free left of the labels)}
+ */
+export function renderPatchesSvg(graph, camera, width, height, matrix, options) {
+	const states = patchStates(graph);
+	const faces = projectFaces(graph, camera, width, height, matrix, options, states);
+	const out = [];
+	if (options.background) out.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${options.background}"/>`);
+	out.push(itemsSvg(faceItems(faces, options)));
+	if (options.labels && options.labels !== 'none') {
+		const callouts = patchCallouts(graph, faces, options.wholeMesh ? new Set() : states.exploded, options.labels, [0, 0, width, height]);
+		out.push(calloutsSvg(calloutItems(callouts, drawingBox(faces)[0], height, options)));
+	}
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${out.join('\n')}\n</svg>`;
+}
+
+/// [left, top, right, bottom] of projected faces
+export function drawingBox(faces) {
+	const box = [Infinity, Infinity, -Infinity, -Infinity];
+	for (const { screen } of faces) for (const [x, y] of screen) {
+		box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y);
+		box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+	}
+	return box;
 }
 
 export class ViewSvg3D {
@@ -219,6 +294,31 @@ export class ViewSvg3D {
 		this.axes.update();
 	}
 
+	/// viewpoint relative to the object, whatever its rotation: {camera: [position, quaternion], distance (to the target), width, height}
+	viewpoint() {
+		const q = new THREE.Quaternion(), p = new THREE.Vector3();
+		this.camera.updateMatrixWorld();
+		this.source().matrix.clone().invert().multiply(this.camera.matrixWorld).decompose(p, q, new THREE.Vector3());
+		return {
+			camera: [...p.toArray(), ...q.toArray()],
+			distance: this.camera.position.distanceTo(this.controls.target),
+			width: this.pane.clientWidth || 1200, height: this.pane.clientHeight || 900,
+		};
+	}
+
+	/// goes back to a viewpoint()
+	setViewpoint({ camera, distance }) {
+		const local = new THREE.Matrix4().compose(
+			new THREE.Vector3().fromArray(camera), new THREE.Quaternion().fromArray(camera, 3), new THREE.Vector3(1, 1, 1));
+		const world = this.source().matrix.clone().multiply(local);
+		const axis = i => new THREE.Vector3().setFromMatrixColumn(world, i);
+		this.camera.position.setFromMatrixPosition(world);
+		this.camera.up.copy(axis(1));
+		this.controls.target.copy(this.camera.position).addScaledVector(axis(2), -distance);
+		this.placed = true;
+		this.controls.update();
+	}
+
 	/// SVG of the current view at the given size (px)
 	markup(width, height, extra = {}) {
 		if (!width || !height) return '';
@@ -248,11 +348,11 @@ export class ViewSvg3D {
 		for (const g of graph.groups) {
 			const patches = graph.groupPatches(g.id);
 			if (!patches.length) continue;
-			rows.push(row([`group ${graph.groupLabel(g.id)}`, box('group', g.id, 'shown', !g.hidden), box('group', g.id, 'exploded', g.exploded)],
+			rows.push(row([`group ${escapeXml(graph.groupLabel(g.id))}`, box('group', g.id, 'shown', !g.hidden), box('group', g.id, 'exploded', g.exploded)],
 				'group' + (g.hidden ? ' off' : '')));
 			for (const p of patches)
 				rows.push(row([
-					`<span class="swatch" style="background:${p.color}"></span>${graph.patchLabel(p.id)}`,
+					`<span class="swatch" style="background:${p.color}"></span>${escapeXml(graph.patchLabel(p.id))}`,
 					box('patch', p.id, 'shown', !p.hidden), box('patch', p.id, 'exploded', p.exploded),
 				], 'patch' + (g.hidden ? ' off' : '')));
 		}

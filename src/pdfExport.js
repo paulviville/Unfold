@@ -1,10 +1,12 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { buildPrintLayout } from './printLayout.js';
 import { PAPER_SIZES, usedPages } from './pageGrid.js';
+import { PdfWriter, PT_PER_MM, escapeText, num } from './pdfWriter.js';
+import { PRINT_FONT, textWidth as measuredWidth } from './drawing.js';
 import { VALLEY_DASH, MOUNTAIN_DASH } from './svgExport.js';
 
 /**
- * Vector PDF export, written by hand (no dependency).
+ * Vector PDF export of the unfolded patches.
  *
  * The drawing is stored once as a Form XObject in millimetres and placed on
  * one or several pages at 1:1 scale:
@@ -15,8 +17,6 @@ import { VALLEY_DASH, MOUNTAIN_DASH } from './svgExport.js';
  *    gets printed.
  */
 export const PAGE_FORMATS = ['fit', ...Object.keys(PAPER_SIZES)];
-
-const PT_PER_MM = 72 / 25.4;
 
 // Helvetica advance widths (1/1000 em) for the characters used in labels
 const WIDTHS = {
@@ -29,18 +29,11 @@ function textWidth(text, size, bold) {
 	return [...text].reduce((s, c) => s + (w[c] ?? w.default), 0) * size / 1000;
 }
 
-const num = x => {
-	const r = Math.round(x * 1000) / 1000;
-	return Object.is(r, -0) ? '0' : String(r);
-};
-
 function rgb(hex, alpha = 1) {
 	const c = new THREE.Color(hex);
 	// emulate transparency over white paper
 	return [c.r, c.g, c.b].map(v => num(v * alpha + (1 - alpha))).join(' ');
 }
-
-const escapeText = s => s.replace(/[\\()]/g, m => '\\' + m);
 
 const FOLD_GREY = '0.267 0.267 0.267';
 
@@ -91,7 +84,8 @@ function drawingStream(patches, options) {
 				const c = Math.cos(a), s = Math.sin(a);
 				// center the text on (x, y): shift by half its width and half the cap
 				// height (no vertical shift when (x, y) is on the baseline)
-				const w = textWidth(item.text, item.size, bold);
+				// patch names can hold any letter
+				const w = bold ? measuredWidth(item.text, 100, PRINT_FONT, true) * item.size / 100 : textWidth(item.text, item.size, false);
 				const capHalf = item.baseline ? 0 : 0.718 * item.size / 2;
 				const ox = item.x - c * w / 2 - s * capHalf;
 				const oy = item.y - s * w / 2 + c * capHalf;
@@ -144,38 +138,10 @@ export function exportPdf(graph, userOptions, spec = null) {
 		}
 	}
 
-	// ----- objects -----
-	const objects = []; // index i -> object number i + 1
-	const add = body => { objects.push(body); return objects.length; };
-	const stream = (dict, data) => `<< ${dict} /Length ${data.length} >>\nstream\n${data}\nendstream`;
-
-	const catalog = add(null);
-	const pagesObj = add(null);
-	const font1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
-	const font2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-	const fonts = `/Font << /F1 ${font1} 0 R /F2 ${font2} 0 R >>`;
-	const form = add(stream(
-		`/Type /XObject /Subtype /Form /BBox [${num(box.min.x)} ${num(box.min.y)} ${num(box.max.x)} ${num(box.max.y)}] /Resources << ${fonts} >>`,
-		drawingStream(patches, options)));
-
-	const pageIds = pages.map(page => {
-		const content = add(stream('', page.content));
-		return add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${num(page.width * k)} ${num(page.height * k)}] ` +
-			`/Resources << ${fonts} /XObject << /Fm0 ${form} 0 R >> >> /Contents ${content} 0 R >>`);
-	});
-	objects[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
-	objects[pagesObj - 1] = `<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
-
-	// ----- file (ASCII only, so string length == byte length) -----
-	let pdf = '%PDF-1.4\n';
-	const offsets = objects.map((body, i) => {
-		const offset = pdf.length;
-		pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-		return offset;
-	});
-	const xref = pdf.length;
-	pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-	pdf += offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
-	pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-	return { pdf, pages: pages.length };
+	const pdf = new PdfWriter();
+	const form = pdf.addStream(
+		`/Type /XObject /Subtype /Form /BBox [${num(box.min.x)} ${num(box.min.y)} ${num(box.max.x)} ${num(box.max.y)}] /Resources << ${pdf.fonts} >>`,
+		drawingStream(patches, options));
+	for (const { width, height, content } of pages) pdf.addPage(width, height, content, ` /XObject << /Fm0 ${form} 0 R >>`);
+	return { pdf: pdf.finish(), pages: pages.length };
 }

@@ -13,6 +13,9 @@ import { pageSpec, patchPrintBox, crossesPages, arrangeOnPages } from './pageGri
 import { View3D } from './view3d.js';
 import { View2D } from './view2d.js';
 import { ViewSvg3D } from './viewSvg3d.js';
+import { recordView } from './booklet.js';
+import { ViewBooklet } from './viewBooklet.js';
+import { exportPrintPdf, exportScreenPdf } from './bookletPdf.js';
 import { TrackballControls } from './trackball.js';
 import { AxisGizmo } from './axisGizmo.js';
 import { createGui } from './gui.js';
@@ -32,8 +35,11 @@ const CLICK_TOLERANCE = 5; // px
 const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
 const DEG = Math.PI / 180;
 
-/// views, in the order of the Tab key: name in the sidebar -> state.layout
-const LAYOUTS = { '3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg' };
+/// views, in the order of the tabs and of the Tab key: name of the tab -> state.layout
+const LAYOUTS = {
+	'3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg',
+	'booklet': 'booklet', '3D (SVG) + booklet': 'svgBooklet',
+};
 
 /// calls handler(event) on left clicks, not on drags; ignore(): pointer taken by something else (a gizmo)
 function onClick(element, handler, ignore = () => false) {
@@ -59,6 +65,12 @@ const PROJECT_DEFAULTS = {
 	svgWholeMesh: false, // the assembled mesh, all edges in thick black
 	svgLabels: 'merged', // patch numbers: merged (attached patches share one) | patches | none
 	svgLabelSize: 15,    // px
+};
+
+/// settings recorded with a saved 3D (SVG) view: name in the view -> name in the state
+const VIEW_SETTINGS = {
+	shading: 'svgShading', edges: 'svgEdges', explode: 'svgExplode', groupExplode: 'svgGroupExplode',
+	showRest: 'svgShowRest', wholeMesh: 'svgWholeMesh', labels: 'svgLabels', labelSize: 'svgLabelSize',
 };
 
 /// A canvas with its own renderer, scene and camera
@@ -104,7 +116,7 @@ class App {
 		this.presets = MESH_PRESETS;
 		this.layouts = LAYOUTS;
 		this.state = {
-			layout: '3D',        // '3D' | '2D' | 'split' | 'svg'
+			layout: '3D',        // see LAYOUTS
 			editMode: 'Add',
 			selected: null,      // selected patch id
 			selectedEdge: null,  // edge number being edited on the selected patch: edgeKey(face, edge)
@@ -133,6 +145,7 @@ class App {
 		this.setup3D();
 		this.setup2D();
 		this.setupSvg();
+		this.setupBooklet();
 		window.addEventListener('keydown', e => this.onKey(e));
 		window.addEventListener('keyup', e => this.onKeyUp(e));
 		// dropdowns and check boxes give the keyboard back to the shortcuts once used
@@ -148,7 +161,8 @@ class App {
 
 	get show3D() { return this.state.layout === '3D' || this.state.layout === 'split'; }
 	get show2D() { return this.state.layout === '2D' || this.state.layout === 'split'; }
-	get showSvg() { return this.state.layout === 'svg'; }
+	get showSvg() { return this.state.layout === 'svg' || this.state.layout === 'svgBooklet'; }
+	get showBooklet() { return this.state.layout === 'booklet' || this.state.layout === 'svgBooklet'; }
 	get selectedPatch() { return this.graph.getPatch(this.state.selected) ?? null; }
 
 	// ---------- 3D viewport ----------
@@ -282,9 +296,9 @@ class App {
 
 	// ---------- model ----------
 
-	/// loads an example mesh; asks first when patches would be lost
+	/// loads an example mesh; asks first when patches or saved pictures would be lost
 	loadPreset(name) {
-		if (MESH_PRESETS[name] && (!this.graph?.patches.length ||
+		if (MESH_PRESETS[name] && (!(this.graph?.patches.length || this.booklet?.pictures.some(p => p.view)) ||
 			confirm(`Replace the current project with the example "${name}"? Unsaved changes are lost.`)))
 			this.load(MESH_PRESETS[name], name + '.off', name);
 		else this.gui?.refresh();
@@ -306,6 +320,9 @@ class App {
 		Object.assign(this.state, PROJECT_DEFAULTS, { scale: niceScale(200 / this.mesh.size) }, // about 20 cm across
 			result.settings, result.svg3d, result.pages);
 		Object.assign(this.state, { selected: this.graph.patches[0]?.id ?? null, selectedEdge: null });
+		this.booklet = Object.assign(result.booklet, { defaultTitle: this.state.fileName });
+		this.viewBooklet.select();
+		this.viewBooklet.framed = true;
 		this.graph.onChange(() => this.onGraphChange());
 		this.view3D.setModel(this.mesh, this.graph);
 		this.setRotation(result.rotation ?? { x: 0, y: 0, z: 0 });
@@ -317,6 +334,7 @@ class App {
 			this.copyViewpoint();
 			this.updateSvg();
 		}
+		this.viewBooklet.update();
 		this.gui?.refresh();
 		const issues = [];
 		if (this.mesh.nonManifoldEdges) issues.push(`${this.mesh.nonManifoldEdges} non-manifold edges`);
@@ -336,6 +354,7 @@ class App {
 		if (this.show2D) this.rebuild2D(count !== this.lastPatchCount);
 		this.lastPatchCount = count;
 		this.updateSvg();
+		this.viewBooklet.update();
 		this.gui?.refresh();
 	}
 
@@ -389,6 +408,11 @@ class App {
 		g.activeGroup = g.createGroup(true).id;
 		if (this.selectedPatch) g.setPatchGroup(this.state.selected, g.activeGroup);
 		else g.notify();
+	}
+
+	renameGroup(id, name) {
+		if (!this.graph.renameGroup(id, name)) this.message(`Another group is already named ${name.trim()}`, true);
+		this.gui.refresh();
 	}
 
 	deleteGroup() {
@@ -460,6 +484,7 @@ class App {
 		this.view3D.update();
 		if (this.show2D) this.rebuild2D();
 		this.updateSvg();
+		this.viewBooklet.update();
 	}
 
 	randomPatchColor() {
@@ -522,6 +547,102 @@ class App {
 		this.viewSvg.copyView(this.vp3D.camera, this.orbit3D.target);
 	}
 
+	// ----- booklet -----
+
+	setupBooklet() {
+		this.viewBooklet = new ViewBooklet(document.getElementById('panebooklet'),
+			() => ({ booklet: this.booklet, graph: this.graph }), () => this.gui?.refresh());
+	}
+
+	get selectedPictures() { return this.booklet.pictures.filter(p => this.viewBooklet.selected.includes(p.id)); }
+
+	/// saves what the 3D (SVG) view shows on the selected page of the booklet, or on the first empty one
+	savePicture() {
+		if (!this.graph.patches.length && !this.state.svgWholeMesh && !this.state.svgShowRest) {
+			this.message('Nothing to save: create a patch first', true);
+			return;
+		}
+		const settings = Object.fromEntries(Object.entries(VIEW_SETTINGS).map(([key, name]) => [key, this.state[name]]));
+		const view = recordView(this.graph, this.viewSvg.viewpoint(), settings);
+		const picture = this.booklet.add(view, this.viewBooklet.page);
+		this.viewBooklet.update(false);
+		this.gui.refresh();
+		const name = this.booklet.pageName(picture.page);
+		this.message(`Saved on ${/^\d/.test(name) ? 'page ' + name : 'the ' + name} of the booklet`);
+	}
+
+	/// shows the selected picture in the 3D (SVG) view, as it was when saved
+	restorePicture() {
+		const [picture, ...others] = this.selectedPictures;
+		const view = picture?.view;
+		if (!view || others.length) return;
+		for (const [key, name] of Object.entries(VIEW_SETTINGS)) this.state[name] = view[key];
+		for (const g of this.graph.groups) {
+			const patches = this.graph.groupPatches(g.id);
+			g.exploded = view.explodedGroups.includes(g.id);
+			// a group with nothing to show is hidden as a whole
+			g.hidden = patches.length > 0 && !patches.some(p => view.shown.includes(p.id));
+			patches.forEach(p => {
+				p.hidden = !g.hidden && !view.shown.includes(p.id);
+				p.exploded = view.exploded.includes(p.id);
+			});
+		}
+		if (!this.showSvg) this.setLayout('svgBooklet');
+		this.viewSvg.setViewpoint(view);
+		this.updateSvg();
+		this.gui.refresh();
+	}
+
+	/// deletes the selected pictures; the guides stay
+	deletePictures() {
+		const ids = this.selectedPictures.filter(p => !p.guide).map(p => p.id);
+		if (!ids.length) {
+			if (this.selectedPictures.length) this.message('The cutting, folding and gluing pictures cannot be deleted', true);
+			return;
+		}
+		this.booklet.remove(ids);
+		this.viewBooklet.select();
+		this.viewBooklet.update(false);
+		this.gui.refresh();
+	}
+
+	/// shares the selected page, or the pages of the selected pictures, evenly between their pictures
+	arrangePage() {
+		const pages = new Set(this.selectedPictures.map(p => p.page));
+		if (this.viewBooklet.page !== null) pages.add(this.viewBooklet.page);
+		pages.forEach(page => this.booklet.arrange(page));
+		this.viewBooklet.update(false);
+	}
+
+	setPictureLabelSize(size) {
+		this.selectedPictures.forEach(p => { if (p.view) p.view.labelSize = size; });
+		this.viewBooklet.update();
+	}
+
+	/// sets ownTitle, margin, numbers, flip or pages
+	setBooklet(key, value) {
+		const booklet = this.booklet;
+		if (key === 'pages') booklet.setPages(value);
+		else booklet.rearranging(() => { booklet[key] = value; });
+		this.viewBooklet.update(false);
+		this.gui.refresh();
+	}
+
+	/// forPrint: A4 sheets in printing order; otherwise the pages in reading order
+	exportBooklet(forPrint) {
+		if (!forPrint) {
+			const name = this.state.fileName + '-booklet-screen.pdf';
+			const { pdf, pages } = exportScreenPdf(this.booklet, this.graph);
+			this.download(pdf, name, 'application/pdf');
+			this.message(`Exported ${name} (${pages} pages)`);
+			return;
+		}
+		const name = this.state.fileName + '-booklet-print.pdf';
+		const { pdf, sheets } = exportPrintPdf(this.booklet, this.graph);
+		this.download(pdf, name, 'application/pdf');
+		this.message(`Exported ${name}: print its ${sheets} A4 sheet${sheets > 1 ? 's' : ''} at 100 %, on both sides, flipped on the ${this.booklet.flip} edge`);
+	}
+
 	/// called when the label settings of a patch change
 	updatePatchLabels(id, sizeChanged) {
 		if (!this.show2D) return;
@@ -539,16 +660,16 @@ class App {
 
 	/// layout: see LAYOUTS
 	setLayout(layout) {
-		// compare with the layout on screen, not state.layout: the sidebar has already written the new value there
-		const prev = this.layoutShown;
-		const was2D = prev === '2D' || prev === 'split', wasSvg = prev === 'svg';
-		this.state.layout = this.layoutShown = layout;
-		this.views.classList.toggle('split', layout === 'split');
+		const was2D = this.show2D, wasSvg = this.showSvg, wasBooklet = this.showBooklet;
+		this.state.layout = layout;
+		this.views.classList.toggle('split', layout === 'split' || layout === 'svgBooklet');
 		this.vp3D.pane.classList.toggle('hidden', !this.show3D);
 		this.vp2D.pane.classList.toggle('hidden', !this.show2D);
 		this.viewSvg.pane.classList.toggle('hidden', !this.showSvg);
-		// the vector view starts from the viewpoint of the 3D view
-		if (this.showSvg && !wasSvg) this.copyViewpoint();
+		this.viewBooklet.pane.classList.toggle('hidden', !this.showBooklet);
+		// the vector view starts from the viewpoint of the 3D view, and keeps its own while the booklet is made
+		if (this.showSvg && !wasSvg && !(wasBooklet && this.viewSvg.placed)) this.copyViewpoint();
+		if (this.showBooklet) this.viewBooklet.update(false);
 		this.updateSvg();
 		this.vp3D.resize();
 		this.vp2D.resize();
@@ -635,6 +756,7 @@ class App {
 		if (this.show3D) this.frame3D();
 		if (this.show2D) this.frame2D();
 		if (this.showSvg) this.frame3D(this.viewSvg.camera, this.viewSvg.controls);
+		if (this.showBooklet) this.viewBooklet.frame();
 	}
 
 	/// whole mesh seen from the front, in the 3D view or the 3D (SVG) view
@@ -702,6 +824,10 @@ class App {
 			if (key === 'a') this.setEditMode('Add');
 			if (key === 'd') this.setEditMode('Delete');
 			if (key === 's') this.setEditMode('Select');
+		}
+		if (this.showBooklet) {
+			if (key === 'delete' || key === 'backspace') this.deletePictures();
+			if (key === 'escape') this.viewBooklet.select();
 		}
 		if (key === 'tab') {
 			e.preventDefault();
@@ -849,7 +975,7 @@ class App {
 	}
 
 	saveProject() {
-		this.download(saveProject(this.graph, this.state), this.state.fileName + '.off', 'text/plain');
+		this.download(saveProject(this.graph, this.state, this.booklet), this.state.fileName + '.off', 'text/plain');
 	}
 
 	exportSvg() {

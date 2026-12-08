@@ -1,5 +1,6 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { buildPrintLayout } from './printLayout.js';
+import { escapeXml } from './drawing.js';
 
 /// light, opaque version of a patch color (35 % over white), so that faces hide
 /// the flaps drawn below them
@@ -33,7 +34,7 @@ function legend(box, margin, fmt) {
  *   dash-dot-dot (mountain), with a legend in the bottom margin
  * - every cut edge carries its number on both sides, so matching edges can be glued
  * - exactly one side of each glued edge carries a flap
- * - each patch is labelled P<n> on its root face
+ * - each patch is labelled with its group and number (A1, Wing 2…)
  */
 export function exportSvg(graph, userOptions) {
 	const { patches, box, options } = buildPrintLayout(graph, userOptions);
@@ -55,13 +56,13 @@ export function exportSvg(graph, userOptions) {
 			}
 			case 'text': {
 				const rotate = item.angle ? ` transform="rotate(${fmt(item.angle)} ${fmt(item.x)} ${fmt(item.y)})"` : '';
-				return `<text class="${item.kind}-label" x="${fmt(item.x)}" y="${fmt(item.y)}" font-size="${fmt(item.size)}"${rotate}>${item.text}</text>`;
+				return `<text class="${item.kind}-label" x="${fmt(item.x)}" y="${fmt(item.y)}" font-size="${fmt(item.size)}"${rotate}>${escapeXml(item.text)}</text>`;
 			}
 		}
 	};
 
 	const groups = patches.map(({ number, items }) =>
-		`<g id="patch-${number}">\n  ${items.map(draw).join('\n  ')}\n</g>`);
+		`<g id="patch-${escapeXml(number.replace(/\s/g, '-'))}">\n  ${items.map(draw).join('\n  ')}\n</g>`);
 
 	const size = box.getSize(new THREE.Vector2());
 	const sw = fmt(options.strokeWidth);

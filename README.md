@@ -23,8 +23,9 @@ its unit or shortcut. The line at the bottom explains the current mode, and
 
 The selected patch's color can be changed in the **Patches & groups** folder.
 
-**Groups** — patches are gathered in groups named A, B, C… (by their order), and
-each patch is named after its group and its rank in it: `A1`, `A2`, `B1`… (in
+**Groups** — patches are gathered in groups named A, B, C… (by their order) unless
+renamed with "group name" (empty: back to the letter), and
+each patch is named after its group and its rank in it: `A1`, `A2`, `B1`, `Wing 1`… (in
 the 2D view, the SVG and the PDF). New patches go to the "selected group", which follows the
 selected patch. Hold **G** and click a patch (3D, 2D or 3D (SVG) view) to move
 it to the selected group, at its end. "patch's group" moves the
@@ -32,17 +33,19 @@ selected patch too; `New group` creates a group and moves the selected patch
 into it; `Delete selected group` moves its patches to the previous group.
 A project with no groups puts all its patches in group A.
 
-**Views** — `View` in the sidebar (or Tab, which cycles) shows the 3D view,
-the 2D view, both side by side, or the 3D (SVG) view. Side by side, edits made
-in 3D show up in 2D immediately. `Frame all` centers the visible views.
+**Views** — the tabs at the top (or the Tab key, which cycles) show the 3D view,
+the 2D view, both side by side, the 3D (SVG) view, the booklet, or these last two
+side by side. Side by side, edits made in 3D show up in 2D immediately. `Frame all` centers the visible views.
 
 **3D (SVG) view** — the patches drawn as a vector image (flat shading, in the
 patch colors or in grey), starting from the 3D view's viewpoint (`Use 3D
 viewpoint` goes back to it); drag to turn, wheel to zoom. The list in the
 top-left corner shows / hides each group and each patch, and explodes them or
 keeps them attached: an exploded group moves away from the mesh center
-("group distance"), and an exploded patch moves further along its average
-normal ("patch distance"), on top of its group's offset. To explode, the "all groups" row
+("group distance"), and an exploded patch moves away from the centroid of its
+group, on top of the group's offset: the farthest patch by the "patch distance",
+the others in proportion (a patch alone in its group moves along its average
+normal). To explode, the "all groups" row
 acts on the groups, `explode all` / `attach all` on the patches. Click a patch
 to explode / attach it, Shift+click for its
 group; Ctrl+click hides the patch, Ctrl+Shift+click its group. The
@@ -53,9 +56,34 @@ assembled mesh, whatever is hidden or exploded, with every edge in thick black.
 Patch numbers are listed left of the drawing, each
 with a line to its patch: `A 17/23` is patch 17 of the 23 of group A. Attached
 patches that touch and have consecutive numbers share one (`A 1/23 - 8/23`),
+and a group with no exploded patch only has its name (`A`),
 unless `patch numbers` is set to "every patch"; patches that cannot be seen from
 the viewpoint get none. `File → Export 3D SVG` saves the image as it is
 shown.
+
+**Booklet** — assembly instructions made of 3D (SVG) pictures, on A5 pages printed
+on both sides of A4 sheets. `Save 3D SVG` ("3D (SVG)" folder) adds the current
+view to the selected page (click a page to select it), or to the first empty page
+between the covers. The pictures of a page share it evenly until one is placed by
+hand; `Arrange page` does it again. Drag a picture to move it, on its page or to
+another one, and its corners to resize it. Ctrl+click (or Shift+click) selects several
+pictures, as does Shift+drag on the background: they move and are deleted together. The drawing is fitted in its box, while
+its lines and numbers keep their size. Pictures over the margin are outlined in
+red. Drag the background to pan, wheel to zoom; Delete removes the selected
+pictures, and `Show picture in 3D (SVG)` goes back to its view.
+A picture records the viewpoint, the shown and exploded patches and the settings
+of the "3D (SVG)" folder, not the drawing: colors and patch numbers follow later
+changes. Patches created afterwards look like faces in no patch, except in "whole
+mesh" pictures.
+Page 1 starts with three pictures without text, on cutting, folding and gluing: they can be
+moved and resized like the others, but not deleted.
+The "Booklet" folder sets the title on the cover (the project's name by default),
+the number of pages (a multiple of 4), the margin and the page numbers.
+The logo is printed at the bottom of the back cover, in a 4 cm square.
+`Export PDF to read on screen` has the pages in order, one per PDF page.
+`Export PDF to print` puts them in printing order: print at 100 %, on both
+sides, flipped on the edge chosen in "print flipped on", then stack the sheets and
+fold them in the middle.
 
 **3D object** — hold **Space** to show the rotation gizmo and drag its rings
 (or tick "rotation gizmo" to keep it visible). Hold **Shift** while clicking
@@ -124,9 +152,12 @@ mesh); the graph is stored in trailing comment lines. See
 # settings <scale> <flap height> <label size>
 # view3d <rx> <ry> <rz>
 # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...
+# groupname <groupId> <name>
 # patchview <patchId> <shown 0|1> <exploded 0|1>
 # svg3d <color|grey> <outlines|all|none> <explode distance> [<show rest 0|1> [<group explode distance> [<merged|patches|none> <number size px> [<whole mesh 0|1>]]]]
 # pages <paper> <portrait|landscape> <margin>
+# booklet {pages, margin, numbers, flip, ownTitle}   (JSON)
+# picture {page, x, y, w, h, view}                   (JSON, one line per picture; `guide` instead of `view` for those of page 1)
 ```
 
 ## Code layout
@@ -143,9 +174,16 @@ mesh); the graph is stored in trailing comment lines. See
 | `src/view3d.js` / `src/view2d.js` | 3D and 2D rendering |
 | `src/viewSvg3d.js` | 3D (SVG) view: vector rendering of the patches, show / explode list |
 | `src/callouts.js` | Patch numbers of the 3D (SVG) view and their leader lines |
+| `src/booklet.js` | Booklet: pages, saved pictures, printing order |
+| `src/guides.js` | Pictures on cutting, folding and gluing, in every booklet |
+| `src/logo.js` | Logo on the back cover of the booklet (same shapes as `logo.svg`, and as `favicon.svg`, filled in black or white) |
+| `src/viewBooklet.js` | Booklet view: page grid, moving and resizing pictures |
+| `src/bookletPdf.js` | Booklet PDF |
+| `src/drawing.js` | Drawing items shared by the 3D (SVG) view and the booklet, SVG writer |
 | `src/printLayout.js` | Printable drawing (mm) shared by the SVG and PDF writers |
 | `src/svgExport.js` | SVG writer |
-| `src/pdfExport.js` | Dependency-free PDF writer |
+| `src/pdfExport.js` | PDF of the unfolded patches |
+| `src/pdfWriter.js` | Dependency-free PDF writer |
 | `src/pageGrid.js` | Paper sizes, page grid, border checks, packing onto pages |
 | `src/meshFormats.js` | OBJ / PLY / STL / OFF readers |
 | `src/fileFormat.js` | Project save / load |

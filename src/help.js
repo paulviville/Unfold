@@ -10,6 +10,8 @@ const HINTS = {
 	Select: 'Select: click a face to select its patch',
 	'2D': 'Click a patch to move it',
 	svg: 'Click a patch to explode or attach it',
+	booklet: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
+	svgBooklet: 'Save 3D SVG adds the view to the selected page, or to the first empty one',
 };
 
 const SHORTCUTS = {
@@ -39,6 +41,17 @@ const SHORTCUTS = {
 		['Ctrl + click a patch', 'hide it (with Shift: its group)'],
 		['drag', 'turn the view'],
 		['click an axis (corner gizmo)', 'look along it'],
+	],
+	Booklet: [
+		['drag a picture', 'move it, on its page or to another one'],
+		['Ctrl + click a picture', 'add it to the selection, or remove it (or Shift)'],
+		['Shift + drag the background', 'select the pictures in a rectangle'],
+		['drag a selected picture', 'move all the selected ones'],
+		['drag a corner', 'resize the selected picture'],
+		['Delete', 'delete the selected pictures'],
+		['click a page', 'select it: new pictures go there'],
+		['Esc', 'deselect'],
+		['drag the background', 'pan'],
 	],
 };
 

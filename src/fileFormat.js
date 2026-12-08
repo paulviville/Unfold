@@ -1,6 +1,9 @@
 import { MeshModel, parseOff } from './meshModel.js';
 import { PatchGraph, LABEL_ANCHORS, EDGE_GAP } from './patchGraph.js';
 import { CALLOUT_MODES } from './callouts.js';
+import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
+import { Booklet, FLIP_MODES, MAX_PAGES } from './booklet.js';
+import { GUIDES } from './guides.js';
 
 /**
  * Project file format (".off", still a valid OFF file).
@@ -21,9 +24,12 @@ import { CALLOUT_MODES } from './callouts.js';
  *   # settings <scale mm/unit> <flap height mm> <label size mm>
  *   # view3d <rx> <ry> <rz>              (object rotation in the 3D view, degrees)
  *   # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...   (groups A, B, C… in this order; none: all patches in A)
+ *   # groupname <groupId> <name>           (only for renamed groups)
  *   # patchview <patchId> <shown 0|1> <exploded 0|1>   (3D (SVG) view, only for non-default patches)
  *   # svg3d <color|grey> <outlines|all|none> <explode distance, fraction of the mesh size> [<show rest of mesh 0|1> [<group explode distance> [<patch numbers merged|patches|none> <size px> [<whole mesh 0|1>]]]]
  *   # pages <paper> <portrait|landscape> <margin mm>  (page grid used by the PDF export)
+ *   # booklet {pages, margin, numbers, flip, ownTitle}   (JSON, see booklet.js)
+ *   # picture {page, x, y, w, h, view}     (JSON, one line per picture of the booklet, the last ones in front; guide: its name, instead of view)
  *
  * Faces are indexed by their order in the file, edges by order of first
  * appearance when walking the faces in order. The optional x y angle give
@@ -32,7 +38,7 @@ import { CALLOUT_MODES } from './callouts.js';
 
 export const FORMAT_TAG = '# UNFOLD 1';
 
-export function saveProject(graph, settings) {
+export function saveProject(graph, settings, booklet = null) {
 	const mesh = graph.mesh;
 	let str = mesh.toOff();
 	str += FORMAT_TAG + '\n';
@@ -70,9 +76,12 @@ export function saveProject(graph, settings) {
 	const r = settings?.rotation;
 	if (r && (r.x || r.y || r.z))
 		str += `# view3d ${r.x} ${r.y} ${r.z}\n`;
-	if (graph.groups.length > 1 || graph.groups.some(g => g.hidden || g.exploded))
+	// a single default group is left out, unless something refers to its id
+	if (graph.groups.length > 1 || graph.groups.some(g => g.hidden || g.exploded || g.name || g.id !== 1))
 		str += graph.groups.map(g => `# group ${g.id} ${g.hidden ? 0 : 1} ${g.exploded ? 1 : 0}` +
 			graph.groupPatches(g.id).map(p => ' ' + p.id).join('') + '\n').join('');
+	for (const g of graph.groups)
+		if (g.name) str += `# groupname ${g.id} ${g.name}\n`;
 	const view = graph.patches.filter(p => p.hidden || p.exploded);
 	if (view.length)
 		str += view.map(p => `# patchview ${p.id} ${p.hidden ? 0 : 1} ${p.exploded ? 1 : 0}\n`).join('');
@@ -80,7 +89,52 @@ export function saveProject(graph, settings) {
 		str += `# svg3d ${settings.svgShading} ${settings.svgEdges} ${settings.svgExplode} ${settings.svgShowRest === false ? 0 : 1} ${settings.svgGroupExplode ?? 0.3} ${settings.svgLabels ?? 'merged'} ${settings.svgLabelSize ?? 15} ${settings.svgWholeMesh ? 1 : 0}\n`;
 	if (settings?.pageFormat)
 		str += `# pages ${settings.pageFormat} ${settings.pageOrientation} ${settings.pageMargin}\n`;
+	if (booklet) str += saveBooklet(booklet, graph);
 	return str;
+}
+
+function saveBooklet(booklet, graph) {
+	const { pages, margin, numbers, flip, ownTitle } = booklet;
+	const json = o => JSON.stringify(o, (key, v) => (typeof v === 'number' ? Number(v.toPrecision(8)) : v));
+	// patches deleted since a view was saved: their ids may be used again once the project is loaded
+	const known = list => id => list.some(o => o.id === id);
+	const patch = known(graph.patches), group = known(graph.groups);
+	return `# booklet ${json({ pages, margin, numbers, flip, ownTitle })}\n` + booklet.pictures.map(({ page, x, y, w, h, view, guide }) => {
+		if (guide) return `# picture ${json({ page, x, y, w, h, guide })}\n`;
+		const ids = { explodedGroups: view.explodedGroups.filter(group) };
+		for (const key of ['shown', 'hidden', 'exploded']) ids[key] = view[key].filter(patch);
+		return `# picture ${json({ page, x, y, w, h, view: { ...view, ...ids } })}\n`;
+	}).join('');
+}
+
+/// Booklet read from its lines; invalid pictures are left out
+function loadBooklet(settings, pictures, warnings) {
+	const booklet = new Booklet();
+	const parse = line => { try { return JSON.parse(line.slice(line.indexOf('{'))); } catch { return null; } };
+	const s = settings && parse(settings);
+	if (settings && !s) warnings.push(`invalid booklet: ${settings}`);
+	if (s) {
+		if (Number.isInteger(s.pages) && s.pages >= 4 && s.pages <= MAX_PAGES && s.pages % 4 === 0) booklet.pages = s.pages;
+		if (s.margin >= 0 && s.margin <= 30) booklet.margin = Number(s.margin);
+		if (Object.values(FLIP_MODES).includes(s.flip)) booklet.flip = s.flip;
+		if (typeof s.ownTitle === 'string') booklet.ownTitle = s.ownTitle;
+		booklet.numbers = s.numbers !== false;
+	}
+	const numbers = list => Array.isArray(list) && list.every(Number.isFinite);
+	for (const line of pictures) {
+		const p = parse(line), v = p?.view, guide = p?.guide;
+		const placed = p && Number.isInteger(p.page) && p.page >= 0 && p.page < booklet.pages && numbers([p.x, p.y, p.w, p.h]);
+		const valid = placed && guide ? GUIDES.includes(guide) && !booklet.pictures.some(q => q.guide === guide) : placed && v &&
+			numbers(v.camera) && v.camera.length === 7 && numbers([v.distance, v.width, v.height, v.explode, v.groupExplode, v.labelSize]) &&
+			v.width > 0 && v.height > 0 && v.labelSize > 0 && [v.shown, v.hidden, v.exploded, v.explodedGroups].every(numbers) &&
+			SVG3D_SHADING.includes(v.shading) && SVG3D_EDGES.includes(v.edges) && Object.values(CALLOUT_MODES).includes(v.labels);
+		if (!valid) { warnings.push(`invalid picture: ${line.slice(0, 80)}`); continue; }
+		const picture = { id: booklet.nextId++, ...(guide ? { guide } : { view: v }), page: p.page, x: p.x, y: p.y, w: p.w, h: p.h };
+		booklet.keepInside(picture);
+		booklet.pictures.push(picture);
+	}
+	booklet.addGuides();
+	return booklet;
 }
 
 /// Loads a project file or a plain mesh, given as an OFF string or as parsed geometry
@@ -97,6 +151,9 @@ export function loadProject(source) {
 
 	const nodes = [];
 	const groups = [];
+	const groupNames = [];
+	let bookletLine = null;
+	const pictureLines = [];
 	for (const line of comments) {
 		const parts = line.replace(/^#\s*/, '').split(/\s+/);
 		switch (parts[0]) {
@@ -135,6 +192,9 @@ export function loadProject(source) {
 				groups.push({ id, hidden: shown === 0, exploded: exploded === 1, members });
 				break;
 			}
+			case 'groupname':
+				groupNames.push({ id: parseInt(parts[1]), name: parts.slice(2).join(' '), line });
+				break;
 			case 'patchview': {
 				const [id, visible, exploded] = parts.slice(1);
 				const patch = graph.getPatch(parseInt(id));
@@ -156,6 +216,12 @@ export function loadProject(source) {
 				pages = { pageFormat, pageOrientation, pageMargin: parseFloat(margin) || 0 };
 				break;
 			}
+			case 'booklet':
+				bookletLine = line;
+				break;
+			case 'picture':
+				pictureLines.push(line);
+				break;
 			case 'view3d': {
 				const [x, y, z] = parts.slice(1).map(parseFloat);
 				if ([x, y, z].every(Number.isFinite)) rotation = { x, y, z };
@@ -209,6 +275,14 @@ export function loadProject(source) {
 		graph.activeGroup = first;
 	}
 
+	// set directly: renameGroup would refuse the default letter of a group whose own name comes later
+	for (const { id, name, line } of groupNames) {
+		const group = graph.getGroup(id);
+		if (group && name && !graph.groups.some(g => g !== group && g.name === name)) group.name = name;
+		else warnings.push(`invalid group name: ${line}`);
+	}
+
+	const booklet = loadBooklet(bookletLine, pictureLines, warnings);
 	if (warnings.length) console.warn(warnings);
-	return { mesh, graph, warnings, settings, rotation, pages, svg3d };
+	return { mesh, graph, warnings, settings, rotation, pages, svg3d, booklet };
 }

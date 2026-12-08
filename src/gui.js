@@ -4,9 +4,13 @@ import { PAGE_FORMATS } from './pdfExport.js';
 import { edgeKey, edgeLabelSettings } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { CALLOUT_MODES } from './callouts.js';
+import { FLIP_MODES, MAX_PAGES } from './booklet.js';
+import { escapeXml } from './drawing.js';
 
 /**
- * dat.gui sidebar: one function per folder. Each adds its controls and returns
+ * Tabs at the top of the page (one per view) and dat.gui sidebar.
+ *
+ * The sidebar has one function per folder. Each adds its controls and returns
  * its refresh function, which brings them up to date with the app; the actions
  * themselves are methods of the app. `gui.refresh()` refreshes everything and
  * shows the folders that are useful in the current view.
@@ -14,6 +18,7 @@ import { CALLOUT_MODES } from './callouts.js';
 export function createGui(app) {
 	const gui = new GUI({ width: 300, autoPlace: false, hideable: true, resizable: true });
 	document.getElementById('sidebar').append(gui.domElement);
+	const refreshTabs = createTabs(app);
 	const folders = [
 		{ build: fileFolder, title: 'File', open: true },
 		{ build: viewFolder, title: 'View', open: true },
@@ -22,6 +27,7 @@ export function createGui(app) {
 		{ build: labelFolder, title: 'Labels', shown: () => app.show2D },
 		{ build: printFolder, title: 'Layout & print', open: true, shown: () => app.show2D },
 		{ build: svgFolder, title: '3D (SVG)', open: true, shown: () => app.showSvg },
+		{ build: bookletFolder, title: 'Booklet', open: true, shown: () => app.showBooklet },
 	].map(({ build, title, open, shown }) => {
 		const folder = gui.addFolder(title);
 		const refresh = build(folder, app);
@@ -30,6 +36,7 @@ export function createGui(app) {
 	});
 
 	gui.refresh = () => {
+		refreshTabs();
 		for (const { folder, refresh, shown } of folders) {
 			const on = !shown || shown();
 			folder.domElement.parentElement.style.display = on ? '' : 'none';
@@ -40,6 +47,25 @@ export function createGui(app) {
 	};
 	gui.refresh();
 	return gui;
+}
+
+/// returns the function that marks the tab of the current view
+function createTabs(app) {
+	const tabs = Object.entries(app.layouts).map(([name, layout]) => {
+		const button = document.createElement('button');
+		button.textContent = name;
+		button.title = 'Tab key: next view';
+		button.addEventListener('click', () => {
+			app.setLayout(layout);
+			button.blur(); // Space stays a shortcut
+		});
+		return { button, layout };
+	});
+	document.getElementById('tabs').append(...tabs.map(t => t.button));
+	return () => tabs.forEach(({ button, layout }) => {
+		if (layout === app.state.layout) button.setAttribute('aria-current', 'page');
+		else button.removeAttribute('aria-current');
+	});
 }
 
 // ---------- folders ----------
@@ -60,7 +86,6 @@ function fileFolder(folder, app) {
 
 function viewFolder(folder, app) {
 	const state = app.state;
-	tip(folder.add(state, 'layout', app.layouts).name('view').onChange(l => app.setLayout(l)), 'Tab: next view');
 	button(folder, 'Frame all', () => app.frame(), 'Centers the visible views on their content');
 	folder.add(state, 'showSkeleton').name('show skeleton').onChange(on => app.setSkeletonVisible(on));
 	tip(folder.add(state, 'showLabels').name('show numbers').onChange(on => app.view2D.setLabelsVisible(on)),
@@ -76,7 +101,7 @@ function editFolder(folder, app) {
 }
 
 function patchFolder(folder, app) {
-	const ui = { patch: '', color: '#ffffff', patchGroup: '', activeGroup: '' };
+	const ui = { patch: '', color: '#ffffff', patchGroup: '', activeGroup: '', groupName: '' };
 	const patch = dropdown(folder, ui, 'patch', 'selected patch', id => app.selectPatch(Number(id)));
 	const color = folder.addColor(ui, 'color').name('color').onChange(c => app.setPatchColor(app.state.selected, c));
 	const patchGroup = dropdown(folder, ui, 'patchGroup', "patch's group", id => app.setSelectedPatchGroup(Number(id)));
@@ -85,8 +110,16 @@ function patchFolder(folder, app) {
 		button(folder, 'Delete selected patch', () => app.deletePatch()),
 	];
 	const deleteAll = button(folder, 'Delete all patches', () => app.deleteAllPatches());
-	const activeGroup = dropdown(folder, ui, 'activeGroup', 'selected group', id => { app.graph.activeGroup = Number(id); },
+	const activeGroup = dropdown(folder, ui, 'activeGroup', 'selected group', id => { app.graph.activeGroup = Number(id); app.gui.refresh(); },
 		'New patches go to this group. Hold G and click a patch, in any view, to move it here.');
+	let renamed = null; // group selected while typing: a click on a patch may select another one
+	tip(folder.add(ui, 'groupName').name('group name')
+		.onChange(() => { renamed ??= app.graph.activeGroup; })
+		.onFinishChange(name => {
+			const id = renamed;
+			renamed = null;
+			if (id !== null) app.renameGroup(id, name);
+		}), 'Renames the selected group; empty: back to its letter');
 	button(folder, 'New group', () => app.newGroup(), 'Takes the selected patch');
 	button(folder, 'Delete selected group', () => app.deleteGroup(), 'Its patches move to another group');
 
@@ -95,6 +128,7 @@ function patchFolder(folder, app) {
 		const count = graph.patches.length;
 		folder.name = `Patches & groups (${count} patch${count === 1 ? '' : 'es'})`;
 		Object.assign(ui, { patch: selected?.id ?? '', activeGroup: graph.activeGroup });
+		if (renamed === null) ui.groupName = graph.groupLabel(graph.activeGroup);
 		if (selected) Object.assign(ui, { color: selected.color, patchGroup: selected.group });
 		// patches listed group by group
 		patch.setOptions(Object.fromEntries(graph.groups.flatMap(g => graph.groupPatches(g.id)).map(p => [graph.patchLabel(p.id), p.id])));
@@ -175,15 +209,46 @@ function printFolder(folder, app) {
 function svgFolder(folder, app) {
 	const state = app.state;
 	const redraw = () => app.updateSvg();
+	button(folder, 'Save 3D SVG', () => app.savePicture(), 'Adds this view to the booklet: on its selected page, or on the first empty one');
 	folder.add(state, 'svgShading', SVG3D_SHADING).name('shading').onChange(redraw);
 	folder.add(state, 'svgEdges', SVG3D_EDGES).name('edges').onChange(redraw);
 	tip(folder.add(state, 'svgGroupExplode', 0, 2, 0.01).name('group distance').onChange(redraw), 'Offset of the exploded groups, as a fraction of the mesh size');
-	tip(folder.add(state, 'svgExplode', 0, 1, 0.01).name('patch distance').onChange(redraw), 'Offset of the exploded patches, as a fraction of the mesh size');
+	tip(folder.add(state, 'svgExplode', 0, 1, 0.01).name('patch distance').onChange(redraw), 'Spread of the exploded patches around the center of their group, as a fraction of the mesh size');
 	tip(folder.add(state, 'svgShowRest').name('show other faces').onChange(redraw), 'Faces in no patch, in light grey');
 	tip(folder.add(state, 'svgWholeMesh').name('whole mesh').onChange(redraw), 'The assembled mesh with thick edges, whatever is hidden or exploded');
-	tip(folder.add(state, 'svgLabels', CALLOUT_MODES).name('patch numbers').onChange(redraw), 'Attached patches with consecutive numbers can share one');
+	tip(folder.add(state, 'svgLabels', CALLOUT_MODES).name('patch numbers').onChange(redraw), 'Merged: attached patches share their numbers, and a group with no exploded patch only has its name');
 	tip(folder.add(state, 'svgLabelSize', 6, 40, 1).name('number size').onChange(redraw), 'px');
 	button(folder, 'Use 3D viewpoint', () => app.copyViewpoint(), 'Looks at the mesh as the 3D view does');
+}
+
+function bookletFolder(folder, app) {
+	// the booklet is replaced when a project is loaded
+	const setting = (key, field = key) => ({ get: () => app.booklet[key], set: value => app.setBooklet(field, value), enumerable: true });
+	const ui = Object.defineProperties({}, {
+		title: setting('title', 'ownTitle'), pages: setting('pages'), margin: setting('margin'), numbers: setting('numbers'), flip: setting('flip'),
+	});
+	tip(folder.add(ui, 'title').name('title'), 'On the cover');
+	tip(folder.add(ui, 'pages', 4, MAX_PAGES, 4).name('pages'), 'Covers included: 4 per A4 sheet. Pages are added when needed.');
+	tip(folder.add(ui, 'margin', 0, 30, 1).name('margin'), 'mm; pictures going over it are outlined in red');
+	folder.add(ui, 'numbers').name('page numbers');
+	tip(folder.add(ui, 'flip', FLIP_MODES).name('print flipped on'), 'As set in the print dialog, for both sides printing. Short edge: the usual choice for a booklet.');
+	button(folder, 'Export PDF to read on screen', () => app.exportBooklet(false), 'The pages in order, one per PDF page');
+	button(folder, 'Export PDF to print', () => app.exportBooklet(true), 'A4 sheets to print on both sides at 100 %, stack and fold: the pages are in printing order');
+
+	const picture = { labelSize: 15 };
+	const labelSize = tip(folder.add(picture, 'labelSize', 6, 40, 1).name('number size').onChange(size => app.setPictureLabelSize(size)), 'px (1/96 inch), selected pictures');
+	const show = button(folder, 'Show picture in 3D (SVG)', () => app.restorePicture(), 'Goes back to the view of the selected picture');
+	const remove = button(folder, 'Delete pictures', () => app.deletePictures(), 'The selected ones (Delete key); those about cutting, folding and gluing always stay');
+	const arrange = button(folder, 'Arrange page', () => app.arrangePage(), 'Shares the selected page evenly between its pictures');
+
+	return () => {
+		const selected = app.selectedPictures, views = selected.filter(p => p.view);
+		if (views.length) picture.labelSize = views[0].view.labelSize;
+		enable(labelSize, views.length > 0);
+		enable(show, selected.length === 1 && views.length === 1);
+		enable(remove, views.length > 0);
+		enable(arrange, selected.length > 0 || app.viewBooklet.page !== null);
+	};
 }
 
 // ---------- dat.gui helpers ----------
@@ -221,7 +286,8 @@ function dropdown(folder, object, key, name, onChange, text = '') {
 			const next = JSON.stringify(options);
 			if (next === choices) return;
 			choices = next;
-			result.ctrl = setup(result.ctrl.options(options));
+			// dat.gui writes the names as HTML
+			result.ctrl = setup(result.ctrl.options(Object.fromEntries(Object.entries(options).map(([name, value]) => [escapeXml(name), value]))));
 		},
 	};
 	return result;

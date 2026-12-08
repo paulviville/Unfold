@@ -31,8 +31,8 @@ export class PatchGraph {
 		this.faceParent = new Array(mesh.nbFaces).fill(-1);  // parent face index
 		this.faceHinge = new Array(mesh.nbFaces).fill(-1);   // edge index to parent
 		this.flapFlip = new Set();              // edges whose flap goes on the other side
-		// groups of patches, named A, B, C… by their order; every patch is in one group
-		this.groups = [];       // {id, hidden, exploded}
+		// groups of patches, named A, B, C… by their order unless renamed; every patch is in one group
+		this.groups = [];       // {id, name (null: its letter), hidden, exploded}
 		this.nextGroupId = 1;
 		this.activeGroup = this.createGroup(true).id; // group of new patches
 		this.listeners = [];
@@ -47,10 +47,11 @@ export class PatchGraph {
 		const patch = this.getPatch(id);
 		return patch ? this.groupPatches(patch.group).indexOf(patch) + 1 : 0;
 	}
-	/// "A1", "B3"…: group letter and number of the patch in its group
+	/// "A1", "B3", "Wing 2"…: group and number of the patch in its group
 	patchLabel(id) {
 		const patch = this.getPatch(id);
-		return patch ? this.groupLabel(patch.group) + this.patchNumber(id) : '?';
+		if (!patch) return '?';
+		return this.groupLabel(patch.group) + (this.getGroup(patch.group)?.name ? ' ' : '') + this.patchNumber(id);
 	}
 
 	// ----- groups -----
@@ -65,12 +66,27 @@ export class PatchGraph {
 	}
 	groupLabel(id) {
 		const i = this.groups.findIndex(g => g.id === id);
-		return i < 0 ? '?' : PatchGraph.letters(i);
+		if (i < 0) return '?';
+		if (this.groups[i].name) return this.groups[i].name;
+		// another group may have been given this letter as its name
+		let letter = i;
+		while (this.groups.some(g => g.name === PatchGraph.letters(letter))) letter += this.groups.length;
+		return PatchGraph.letters(letter);
+	}
+	/// an empty name gives the letter back; false when another group has this name
+	renameGroup(id, name) {
+		const group = this.getGroup(id);
+		name = name.trim().replace(/\s+/g, ' ');
+		if (!group || name === this.groupLabel(id)) return true;
+		if (name && this.groups.some(g => g !== group && this.groupLabel(g.id) === name)) return false;
+		group.name = name || null;
+		this.notify();
+		return true;
 	}
 	groupPatches(id) { return this.patches.filter(p => p.group === id); }
 
 	createGroup(silent = false, id = this.nextGroupId) {
-		const group = { id, hidden: false, exploded: false };
+		const group = { id, name: null, hidden: false, exploded: false };
 		this.nextGroupId = Math.max(this.nextGroupId, id + 1);
 		this.groups.push(group);
 		if (!silent) this.notify();
@@ -183,8 +199,7 @@ export class PatchGraph {
 	}
 
 	clear() {
-		this.patches = [];
-		this.nextId = 1;
+		this.patches = []; // ids are not used again: the booklet refers to them
 		this.facePatch.fill(null);
 		this.faceParent.fill(-1);
 		this.faceHinge.fill(-1);

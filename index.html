@@ -4,21 +4,26 @@
 <head>
 	<meta charset="utf-8">
 	<title>Mesh Unfolding</title>
+	<link rel="icon" type="image/svg+xml" href="favicon.svg">
 	<link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-	<div id="views">
-		<div class="pane" id="pane3d"><div class="pane-title">3D</div></div>
-		<div class="pane" id="pane2d"><div class="pane-title">2D</div></div>
-		<div class="pane hidden" id="panesvg"></div>
-		<div id="overlay">
-			<div id="shortcuts" hidden></div>
-			<div id="status"></div>
-			<div id="hint"><button title="All shortcuts (? key)">?</button><span></span></div>
+	<nav id="tabs"></nav>
+	<main>
+		<div id="views">
+			<div class="pane" id="pane3d"><div class="pane-title">3D</div></div>
+			<div class="pane" id="pane2d"><div class="pane-title">2D</div></div>
+			<div class="pane hidden" id="panesvg"><div class="pane-title">3D (SVG)</div></div>
+			<div class="pane hidden" id="panebooklet"><div class="pane-title">Booklet</div></div>
+			<div id="overlay">
+				<div id="shortcuts" hidden></div>
+				<div id="status"></div>
+				<div id="hint"><button title="All shortcuts (? key)">?</button><span></span></div>
+			</div>
 		</div>
-	</div>
-	<div id="sidebar"></div>
+		<div id="sidebar"></div>
+	</main>
 	<script type="module" src="src/main.js"></script>
 </body>
 

@@ -1,7 +1,10 @@
+import { itemsSvg, textWidth } from './drawing.js';
+
 /**
  * Patch numbers of the 3D (SVG) view: a column of labels left of the drawing
  * ("A 17/23": patch 17 of the 23 of group A), each with a leader line ending
- * in a dot on a visible part of its patch.
+ * in a dot on a visible part of its patch. Merged, the patches of a group of
+ * which none is exploded share the name of the group ("A").
  */
 
 /// name in the sidebar -> value
@@ -9,8 +12,8 @@ export const CALLOUT_MODES = { 'merge attached': 'merged', 'every patch': 'patch
 
 const FONT = 'Montserrat, Arial, Helvetica, sans-serif';
 const INK = '#111';
-
-const fmt = x => (Math.round(x * 100) / 100).toString();
+const MARGIN = 10; // px around the column of labels
+const GAP = 2.5;   // between the labels and the drawing, times the size of the text
 
 function insidePolygon([x, y], poly) {
 	let inside = false;
@@ -33,16 +36,21 @@ function clearance([x, y], poly) {
 	return min;
 }
 
-/// sets of patches sharing a label: [{group, from, to, ids}] (from, to: numbers in the group)
-function labelledRuns(graph, shown, mode) {
+/// sets of patches sharing a label: [{group, from, to, total, ids}] (from, to: numbers in the group), or {group, whole: true, ids}
+function labelledRuns(graph, shown, exploded, mode) {
 	const runs = [];
 	for (const g of graph.groups) {
 		const patches = graph.groupPatches(g.id);
+		const drawn = patches.filter(p => shown.has(p.id)).map(p => p.id);
+		if (mode === 'merged' && drawn.length && !drawn.some(id => exploded.has(id))) {
+			runs.push({ group: g.id, whole: true, ids: new Set(drawn) });
+			continue;
+		}
 		// connected pieces of attached patches: the smallest index of the piece, per patch
 		const piece = patches.map((_, i) => i);
 		if (mode === 'merged') {
 			const index = new Map(patches.map((p, i) => [p.id, i]));
-			const attached = id => index.has(id) && shown.has(id) && !graph.getPatch(id).exploded;
+			const attached = id => index.has(id) && shown.has(id) && !exploded.has(id);
 			const mesh = graph.mesh;
 			patches.filter(p => attached(p.id)).forEach(p => {
 				for (const f of graph.patchFaces(p.id)) for (const d of mesh.faceDarts(f)) {
@@ -72,8 +80,10 @@ function labelledRuns(graph, shown, mode) {
 /**
  * Labels and the points they refer to: [{text, x, y}].
  * @param faces drawn faces, farthest first: {patch, screen: [[x, y]…]}
+ * @param exploded ids of the exploded patches
+ * @param area visible part of the drawing: [left, top, right, bottom]
  */
-export function patchCallouts(graph, faces, mode, width, height) {
+export function patchCallouts(graph, faces, exploded, mode, [left, top, right, bottom]) {
 	const boxes = faces.map(({ screen }) => {
 		const xs = screen.map(p => p[0]), ys = screen.map(p => p[1]);
 		return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -95,13 +105,13 @@ export function patchCallouts(graph, faces, mode, width, height) {
 	}
 
 	const callouts = [];
-	for (const run of labelledRuns(graph, new Set(byPatch.keys()), mode)) {
+	for (const run of labelledRuns(graph, new Set(byPatch.keys()), exploded, mode)) {
 		// face centers, and points between them and the corners for partly hidden faces
 		const candidates = [];
 		for (const id of run.ids) for (const poly of byPatch.get(id)) {
 			const c = [0, 1].map(k => poly.reduce((s, p) => s + p[k], 0) / poly.length);
 			for (const p of [c, ...[0.35, 0.7].flatMap(t => poly.map(v => [c[0] + (v[0] - c[0]) * t, c[1] + (v[1] - c[1]) * t]))]) {
-				if (p[0] < 0 || p[1] < 0 || p[0] > width || p[1] > height || !insidePolygon(p, poly)) continue;
+				if (p[0] < left || p[1] < top || p[0] > right || p[1] > bottom || !insidePolygon(p, poly)) continue;
 				candidates.push({ p, score: clearance(p, poly) });
 			}
 		}
@@ -110,7 +120,7 @@ export function patchCallouts(graph, faces, mode, width, height) {
 		const best = candidates.find(({ p }) => run.ids.has(patchAt(p)));
 		if (!best) continue; // hidden behind other patches
 		const { from, to, total } = run;
-		const text = `${graph.groupLabel(run.group)} ${from}/${total}` + (to > from ? ` - ${to}/${total}` : '');
+		const text = graph.groupLabel(run.group) + (run.whole ? '' : ` ${from}/${total}` + (to > from ? ` - ${to}/${total}` : ''));
 		callouts.push({ text, x: best.p[0], y: best.p[1] });
 	}
 	return callouts;
@@ -133,29 +143,33 @@ function spread(ys, gap, min, max) {
 		.map((y, i) => Math.max(min, Math.min(top, y)) + i * gap);
 }
 
-let measureContext = null;
-function textWidth(text, size) {
-	measureContext ??= document.createElement('canvas').getContext('2d');
-	measureContext.font = `${size}px ${FONT}`;
-	return measureContext.measureText(text).width;
+/// size of the text: smaller when the column is higher than the image
+const fitSize = (count, height, labelSize, margin) => Math.min(labelSize, (height - 2 * margin) / (count * 1.35));
+
+/// size of the text and width to keep free left of the drawing, for a column of labels in an image of some height
+export function calloutsColumn(callouts, height, { labelSize, labelMargin = MARGIN, font = FONT }) {
+	if (!callouts.length) return { size: labelSize, width: 0 };
+	const size = fitSize(callouts.length, height, labelSize, labelMargin);
+	return { size, width: labelMargin + Math.max(...callouts.map(c => textWidth(c.text, size, font))) + size * GAP };
 }
 
-/// SVG markup of the labels, lines and dots
-export function calloutsSvg(callouts, faces, width, height, { labelSize = 15, labelLeft = 0 }) {
-	if (!callouts.length) return '';
-	const margin = 10;
-	// smaller text when the column is higher than the image
-	const size = Math.min(labelSize, (height - 2 * margin) / (callouts.length * 1.35));
+/**
+ * Labels, lines and dots, as drawing items.
+ * @param drawingLeft left side of the drawing
+ * @param options {labelSize (px), labelLeft (px kept free left of the labels), labelMargin (px), font}
+ */
+export function calloutItems(callouts, drawingLeft, height, { labelSize = 15, labelLeft = 0, labelMargin: margin = MARGIN, font = FONT }) {
+	if (!callouts.length) return [];
+	const size = fitSize(callouts.length, height, labelSize, margin);
 	const gap = size * 1.35;
 
 	const sorted = [...callouts].sort((a, b) => a.y - b.y);
 	const ys = spread(sorted.map(c => c.y), gap, margin + size / 2, height - margin - size / 2);
-	const labels = sorted.map((c, i) => ({ ...c, ly: ys[i], w: textWidth(c.text, size) }));
+	const labels = sorted.map((c, i) => ({ ...c, ly: ys[i], w: textWidth(c.text, size, font) }));
 
 	// left of the drawing, as far as there is room
-	const drawingLeft = Math.min(...faces.flatMap(f => f.screen.map(p => p[0])));
 	const column = Math.max(...labels.map(l => l.w));
-	const left = Math.max(labelLeft + margin, drawingLeft - column - size * 2.5);
+	const left = Math.max(labelLeft + margin, drawingLeft - column - size * GAP);
 
 	// lines that cross: exchange their labels
 	const start = left + column;
@@ -174,15 +188,19 @@ export function calloutsSvg(callouts, faces, width, height, { labelSize = 15, la
 	const out = [];
 	for (const l of labels) {
 		const x1 = left + l.w + size * 0.6;
-		if (l.x > x1) out.push(`<line x1="${fmt(x1)}" y1="${fmt(l.ly)}" x2="${fmt(l.x)}" y2="${fmt(l.y)}" stroke="${INK}" stroke-width="0.8"/>`);
-		out.push(`<circle cx="${fmt(l.x)}" cy="${fmt(l.y)}" r="${fmt(size * 0.2)}" fill="${INK}" stroke="#ffffff" stroke-width="0.8"/>`);
+		if (l.x > x1) out.push({ type: 'line', a: [x1, l.ly], b: [l.x, l.y], stroke: INK, width: 0.8 });
+		out.push({ type: 'circle', x: l.x, y: l.y, r: size * 0.2, fill: INK, stroke: '#ffffff', width: 0.8 });
 	}
 	for (const l of labels) {
 		// readable over the drawing when there is no room beside it
 		if (left + l.w > drawingLeft)
-			out.push(`<rect x="${fmt(left - 2)}" y="${fmt(l.ly - gap / 2)}" width="${fmt(l.w + 4)}" height="${fmt(gap)}" fill="#ffffff" fill-opacity="0.8"/>`);
-		out.push(`<text x="${fmt(left)}" y="${fmt(l.ly + size * 0.35)}" font-size="${fmt(size)}">${l.text}</text>`);
+			out.push({ type: 'rect', x: left - 2, y: l.ly - gap / 2, w: l.w + 4, h: gap, fill: '#ffffff', opacity: 0.8 });
+		out.push({ type: 'text', x: left, y: l.ly + size * 0.35, size, text: l.text });
 	}
+	return out;
+}
+
+export function calloutsSvg(items, font = FONT) {
 	// clicks go through to the patches
-	return `<g class="callouts" pointer-events="none" font-family="${FONT}" fill="${INK}">\n${out.join('\n')}\n</g>`;
+	return items.length ? `<g class="callouts" pointer-events="none" font-family="${font}" fill="${INK}">\n${itemsSvg(items)}\n</g>` : '';
 }
