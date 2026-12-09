@@ -191,7 +191,7 @@ export class Booklet {
 
 // ---------- pictures ----------
 
-/// what the 3D (SVG) view shows: {...viewpoint, ...settings, shown, hidden, exploded, explodedGroups (arrays of ids)}
+/// what the 3D (SVG) view shows: {...viewpoint, ...settings, shown, hidden, exploded, explodedGroups, highlighted (arrays of ids)}
 export function recordView(graph, viewpoint, settings) {
 	const states = Object.entries(patchStates(graph)).map(([key, ids]) => [key, [...ids]]);
 	return { ...viewpoint, ...settings, ...Object.fromEntries(states) };
@@ -208,7 +208,7 @@ export function pictureItems(graph, { view, guide }, w, h) {
 	const camera = new THREE.PerspectiveCamera(45, view.width / view.height, size * 0.014, size * 140);
 	camera.position.fromArray(view.camera);
 	camera.quaternion.fromArray(view.camera, 3);
-	const states = Object.fromEntries(['shown', 'hidden', 'exploded', 'explodedGroups'].map(k => [k, new Set(view[k])]));
+	const states = Object.fromEntries(['shown', 'hidden', 'exploded', 'explodedGroups', 'highlighted'].map(k => [k, new Set(view[k] ?? [])]));
 	const faces = projectFaces(graph, camera, view.width, view.height, new THREE.Matrix4(),
 		{ ...view, explode: view.explode * size, groupExplode: view.groupExplode * size }, states);
 
@@ -220,7 +220,9 @@ export function pictureItems(graph, { view, guide }, w, h) {
 	if (!(right > left && bottom > top)) return { faces: [], clip: null, labels: [] };
 
 	// the labels take at most half of the width
-	const callouts = view.labels === 'none' ? [] : patchCallouts(graph, faces, view.wholeMesh ? new Set() : states.exploded, view.labels, area);
+	const none = new Set();
+	const callouts = view.labels === 'none' ? [] : patchCallouts(graph, faces, view.wholeMesh ? none : states.exploded,
+		view.wholeMesh ? none : states.explodedGroups, view.labels, area);
 	const options = { labelSize: view.labelSize, labelMargin: 0, font: PRINT_FONT };
 	let column = calloutsColumn(callouts, h, options);
 	if (column.width > w / 2) {

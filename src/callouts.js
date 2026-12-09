@@ -4,7 +4,8 @@ import { itemsSvg, textWidth } from './drawing.js';
  * Patch numbers of the 3D (SVG) view: a column of labels left of the drawing
  * ("A 17/23": patch 17 of the 23 of group A), each with a leader line ending
  * in a dot on a visible part of its patch. Merged, the patches of a group of
- * which none is exploded share the name of the group ("A").
+ * which none is exploded share the name of the group ("A"), and the groups
+ * left attached together share one label ("A-B").
  */
 
 /// name in the sidebar -> value
@@ -36,14 +37,22 @@ function clearance([x, y], poly) {
 	return min;
 }
 
-/// sets of patches sharing a label: [{group, from, to, total, ids}] (from, to: numbers in the group), or {group, whole: true, ids}
-function labelledRuns(graph, shown, exploded, mode) {
+/**
+ * Sets of patches sharing a label: [{group, from, to, total, ids}] (from, to: numbers in the group),
+ * or {groups, whole: true, ids} (whole groups; merged, all the attached ones share it)
+ */
+function labelledRuns(graph, shown, exploded, explodedGroups, mode) {
 	const runs = [];
+	let attached = null; // whole groups not exploded
 	for (const g of graph.groups) {
 		const patches = graph.groupPatches(g.id);
 		const drawn = patches.filter(p => shown.has(p.id)).map(p => p.id);
 		if (mode === 'merged' && drawn.length && !drawn.some(id => exploded.has(id))) {
-			runs.push({ group: g.id, whole: true, ids: new Set(drawn) });
+			if (explodedGroups.has(g.id)) runs.push({ groups: [g.id], whole: true, ids: new Set(drawn) });
+			else if (attached) {
+				attached.groups.push(g.id);
+				drawn.forEach(id => attached.ids.add(id));
+			} else runs.push(attached = { groups: [g.id], whole: true, ids: new Set(drawn) });
 			continue;
 		}
 		// connected pieces of attached patches: the smallest index of the piece, per patch
@@ -81,9 +90,10 @@ function labelledRuns(graph, shown, exploded, mode) {
  * Labels and the points they refer to: [{text, x, y}].
  * @param faces drawn faces, farthest first: {patch, screen: [[x, y]…]}
  * @param exploded ids of the exploded patches
+ * @param explodedGroups ids of the exploded groups
  * @param area visible part of the drawing: [left, top, right, bottom]
  */
-export function patchCallouts(graph, faces, exploded, mode, [left, top, right, bottom]) {
+export function patchCallouts(graph, faces, exploded, explodedGroups, mode, [left, top, right, bottom]) {
 	const boxes = faces.map(({ screen }) => {
 		const xs = screen.map(p => p[0]), ys = screen.map(p => p[1]);
 		return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -105,7 +115,7 @@ export function patchCallouts(graph, faces, exploded, mode, [left, top, right, b
 	}
 
 	const callouts = [];
-	for (const run of labelledRuns(graph, new Set(byPatch.keys()), exploded, mode)) {
+	for (const run of labelledRuns(graph, new Set(byPatch.keys()), exploded, explodedGroups, mode)) {
 		// face centers, and points between them and the corners for partly hidden faces
 		const candidates = [];
 		for (const id of run.ids) for (const poly of byPatch.get(id)) {
@@ -120,7 +130,8 @@ export function patchCallouts(graph, faces, exploded, mode, [left, top, right, b
 		const best = candidates.find(({ p }) => run.ids.has(patchAt(p)));
 		if (!best) continue; // hidden behind other patches
 		const { from, to, total } = run;
-		const text = graph.groupLabel(run.group) + (run.whole ? '' : ` ${from}/${total}` + (to > from ? ` - ${to}/${total}` : ''));
+		const text = run.whole ? run.groups.map(g => graph.groupLabel(g)).join('-')
+			: graph.groupLabel(run.group) + ` ${from}/${total}` + (to > from ? ` - ${to}/${total}` : '');
 		callouts.push({ text, x: best.p[0], y: best.p[1] });
 	}
 	return callouts;

@@ -32,7 +32,7 @@ export class PatchGraph {
 		this.faceHinge = new Array(mesh.nbFaces).fill(-1);   // edge index to parent
 		this.flapFlip = new Set();              // edges whose flap goes on the other side
 		// groups of patches, named A, B, C… by their order unless renamed; every patch is in one group
-		this.groups = [];       // {id, name (null: its letter), hidden, exploded}
+		this.groups = [];       // {id, name (null: its letter), hidden, exploded, highlighted}
 		this.nextGroupId = 1;
 		this.activeGroup = this.createGroup(true).id; // group of new patches
 		this.listeners = [];
@@ -86,7 +86,7 @@ export class PatchGraph {
 	groupPatches(id) { return this.patches.filter(p => p.group === id); }
 
 	createGroup(silent = false, id = this.nextGroupId) {
-		const group = { id, name: null, hidden: false, exploded: false };
+		const group = { id, name: null, hidden: false, exploded: false, highlighted: false };
 		this.nextGroupId = Math.max(this.nextGroupId, id + 1);
 		this.groups.push(group);
 		if (!silent) this.notify();
@@ -151,7 +151,7 @@ export class PatchGraph {
 	createPatch(face, color = PatchGraph.randomColor(), id = this.nextId, group = this.activeGroup) {
 		if (this.facePatch[face] !== null) return null;
 		if (!this.getGroup(group)) group = this.groups[0].id;
-		const patch = { id, color, root: face, group, transform: null, labels: defaultLabels(), edgeLabels: {}, hidden: false, exploded: false };
+		const patch = { id, color, root: face, group, transform: null, labels: defaultLabels(), edgeLabels: {}, hidden: false, exploded: false, highlighted: false };
 		this.nextId = Math.max(this.nextId, id + 1);
 		this.patches.push(patch);
 		this.facePatch[face] = id;

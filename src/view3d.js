@@ -3,6 +3,7 @@ import * as THREE from '../CMapJS/Libs/three.module.js';
 const UNASSIGNED_COLOR = new THREE.Color(0xc8c8c8);
 const HOVER_COLOR = 0xffcc00;
 const DELETE_COLOR = 0xff2020;
+const SELECTION_COLOR = 0x00ff40; // outline of the selected patches
 const UP = new THREE.Vector3(0, 1, 0);
 
 /// Instanced unit cylinders, one per segment
@@ -56,6 +57,9 @@ export class View3D {
 		this.skeletonMaterial = new THREE.MeshLambertMaterial();
 		this.skeletonMaterial.shared = true;
 		this.showSkeleton = true;
+		this.selectionMaterial = new THREE.MeshBasicMaterial({ color: SELECTION_COLOR });
+		this.selectionMaterial.shared = true;
+		this.selected = new Set(); // ids of the selected patches
 	}
 
 	setModel(mesh, graph) {
@@ -109,6 +113,9 @@ export class View3D {
 		this.skeleton = new THREE.Group();
 		this.content.add(this.skeleton);
 
+		this.selection = new THREE.Group();
+		this.content.add(this.selection);
+
 		this.offset = mesh.size * 0.004;
 		this.update();
 	}
@@ -116,6 +123,31 @@ export class View3D {
 	update() {
 		this.updateColors();
 		this.updateSkeleton();
+		this.updateSelection();
+	}
+
+	/// ids: the selected patches, outlined in bright green
+	setSelection(ids) {
+		this.selected = new Set(ids);
+		if (this.mesh) this.updateSelection();
+	}
+
+	updateSelection() {
+		this.selection.children.slice().forEach(c => { this.selection.remove(c); disposeObject(c); });
+		const { mesh, graph } = this;
+		const color = new THREE.Color(SELECTION_COLOR);
+		const segments = [];
+		for (const id of this.selected) {
+			if (!graph.getPatch(id)) continue;
+			for (const f of graph.patchFaces(id)) for (const d of mesh.faceDarts(f)) {
+				const g = mesh.faceOf(mesh.phi2(d));
+				if (g >= 0 && graph.facePatch[g] === id) continue; // inside the patch
+				// pushed a little out of the face, over the black edges
+				const lift = mesh.faceNormal[f].clone().multiplyScalar(this.offset * 0.5);
+				segments.push({ a: mesh.vertexPos(d).clone().add(lift), b: mesh.vertexPos(mesh.phi1(d)).clone().add(lift), color });
+			}
+		}
+		if (segments.length) this.selection.add(makeSegments(segments, mesh.meanEdgeLength * 0.025, this.selectionMaterial));
 	}
 
 	faceColor(f) {

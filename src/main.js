@@ -273,26 +273,128 @@ class App {
 		this.view2D = new View2D();
 		vp.scene.add(this.view2D.root);
 
-		// registered before the 2D orbit controls so that gizmo drags win over panning
-		this.transform = new TransformControls(camera, vp.canvas);
-		this.transform.showZ = false;
-		this.transform.addEventListener('dragging-changed', e => {
-			this.orbit2D.enabled = !e.value;
-			if (!e.value) this.updatePages(); // page numbering may have changed
-		});
-		this.transform.addEventListener('objectChange', () => {
-			if (!this.transform.object) return;
-			this.view2D.syncTransform(this.transform.object);
-			this.updatePages(false); // live red outline while dragging
-		});
-		vp.scene.add(this.transform);
+		// registered before the 2D orbit controls so that dragging patches wins over panning
+		this.setupDrag2D();
 
 		this.orbit2D = new OrbitControls(camera, vp.canvas);
 		this.orbit2D.enableRotate = false;
 		this.orbit2D.screenSpacePanning = true;
 		this.orbit2D.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 
-		onClick(vp.canvas, e => this.click2D(e), () => this.transform.axis !== null);
+		onClick(vp.canvas, e => this.click2D(e));
+	}
+
+	/// point of the z=0 plane under a pointer event, 2D view
+	point2D(event) {
+		this.raycaster.setFromCamera(this.vp2D.ndc(event), this.vp2D.camera);
+		return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+	}
+
+	/**
+	 * Dragging patches in the 2D view: a patch drags all the selected ones
+	 * (moved or turned around their center, see transformMode); Ctrl + click
+	 * adds a patch to the selection or removes it; Shift + drag selects the
+	 * patches in a rectangle. Elsewhere the orbit controls pan.
+	 */
+	setupDrag2D() {
+		const canvas = this.vp2D.canvas;
+		const band = document.createElement('div');
+		band.className = 'band';
+		band.hidden = true;
+		this.vp2D.pane.append(band);
+		let drag = null; // {mode: 'translate' | 'rotate' | 'band', id, x, y, at (world), ids, starts, center, only, before, moved}
+
+		canvas.addEventListener('pointerdown', e => {
+			if (drag || e.button !== 0 || this.gHeld || e.altKey) return;
+			const at = this.point2D(e);
+			const base = { id: e.pointerId, x: e.clientX, y: e.clientY, at, moved: false };
+			if (e.shiftKey) {
+				// the click itself (no move) still flips a flap, see click2D
+				this.orbit2D.enabled = false;
+				drag = { ...base, mode: 'band', before: [...this.selection] };
+			} else {
+				this.raycaster.setFromCamera(this.vp2D.ndc(e), this.vp2D.camera);
+				const id = this.view2D.pickPatch(this.raycaster);
+				if (id === null) return; // pan, or a click on the background (deselects)
+				e.stopImmediatePropagation(); // no panning, no click
+				let only = null; // patch selected alone by a click, when several are
+				if (e.ctrlKey || e.metaKey) {
+					const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
+					this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
+					if (!this.selection.has(id)) return;
+				} else if (!this.selection.has(id)) this.selectPatch(id);
+				else if (this.selection.size > 1) only = id;
+				const ids = [...this.selection].filter(i => this.view2D.groups.has(i));
+				drag = {
+					...base, mode: this.state.transformMode, ids, only,
+					starts: ids.map(i => {
+						const g = this.view2D.groups.get(i);
+						return { x: g.position.x, y: g.position.y, angle: g.rotation.z };
+					}),
+					center: this.view2D.center(ids),
+				};
+			}
+			try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is already up */ }
+		});
+
+		canvas.addEventListener('pointermove', e => {
+			if (!drag) {
+				// a patch under the pointer can be dragged
+				if (e.buttons || !this.show2D) return;
+				this.raycaster.setFromCamera(this.vp2D.ndc(e), this.vp2D.camera);
+				canvas.style.cursor = this.view2D.pickPatch(this.raycaster) !== null ? (this.state.transformMode === 'rotate' ? 'alias' : 'move') : '';
+				return;
+			}
+			if (e.pointerId !== drag.id) return;
+			if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < CLICK_TOLERANCE) return;
+			drag.moved = true;
+			const p = this.point2D(e);
+			if (!p) return;
+			if (drag.mode === 'band') {
+				const r = canvas.getBoundingClientRect();
+				Object.assign(band.style, {
+					left: Math.min(drag.x, e.clientX) - r.left + 'px', top: Math.min(drag.y, e.clientY) - r.top + 'px',
+					width: Math.abs(e.clientX - drag.x) + 'px', height: Math.abs(e.clientY - drag.y) + 'px',
+				});
+				band.hidden = false;
+				const inside = this.view2D.patchesInRect(drag.at.x, drag.at.y, p.x, p.y);
+				const ids = [...new Set([...drag.before, ...inside])];
+				this.setSelection(ids, this.selection.has(this.state.selected) ? this.state.selected : ids.at(-1) ?? null);
+				return;
+			}
+			// the project may have been replaced, or a patch deleted, during the drag
+			if (drag.ids.some(id => !this.view2D.groups.has(id))) { drag = null; return; }
+			const { center: c, at } = drag;
+			let angle = 0;
+			if (drag.mode === 'rotate') {
+				angle = Math.atan2(p.y - c.y, p.x - c.x) - Math.atan2(at.y - c.y, at.x - c.x);
+				if (e.shiftKey) angle = Math.round(angle / (15 * DEG)) * 15 * DEG; // steps of 15°
+			}
+			const cos = Math.cos(angle), sin = Math.sin(angle);
+			drag.ids.forEach((id, i) => {
+				const group = this.view2D.groups.get(id), s = drag.starts[i];
+				if (drag.mode === 'rotate') {
+					const dx = s.x - c.x, dy = s.y - c.y;
+					group.position.set(c.x + dx * cos - dy * sin, c.y + dx * sin + dy * cos, 0);
+					group.rotation.z = s.angle + angle;
+				} else group.position.set(s.x + p.x - at.x, s.y + p.y - at.y, 0);
+				this.view2D.syncTransform(group);
+			});
+			this.updatePages(false); // live red outline while dragging
+		});
+
+		const end = e => {
+			if (!drag || e.pointerId !== drag.id) return;
+			const { mode, moved, only } = drag;
+			drag = null;
+			if (mode === 'band') {
+				band.hidden = true;
+				this.orbit2D.enabled = true;
+			} else if (moved) this.updatePages(); // page numbering may have changed
+			else if (only !== null && e.type === 'pointerup') this.selectPatch(only);
+		};
+		canvas.addEventListener('pointerup', end);
+		canvas.addEventListener('pointercancel', end);
 	}
 
 	// ---------- model ----------
@@ -321,11 +423,13 @@ class App {
 		Object.assign(this.state, PROJECT_DEFAULTS, { scale: niceScale(200 / this.mesh.size) }, // about 20 cm across
 			result.settings, result.svg3d, result.pages);
 		Object.assign(this.state, { selected: this.graph.patches[0]?.id ?? null, selectedEdge: null });
+		this.selection = new Set(this.state.selected === null ? [] : [this.state.selected]);
 		this.booklet = Object.assign(result.booklet, { defaultTitle: this.state.fileName });
 		this.viewBooklet.select();
 		this.viewBooklet.framed = true;
 		this.graph.onChange(() => this.onGraphChange());
 		this.view3D.setModel(this.mesh, this.graph);
+		this.view3D.setSelection(this.selection);
 		this.setRotation(result.rotation ?? { x: 0, y: 0, z: 0 });
 		this.frame3D();
 		if (this.show2D) this.rebuild2D(true);
@@ -349,6 +453,11 @@ class App {
 	onGraphChange() {
 		if (this.state.selected !== null && !this.graph.getPatch(this.state.selected))
 			Object.assign(this.state, { selected: this.graph.patches.at(-1)?.id ?? null, selectedEdge: null });
+		// deleted patches leave the selection; a new patch may have become the selected one
+		this.selection = new Set([...this.selection].filter(id => this.graph.getPatch(id)));
+		if (this.state.selected !== null && !this.selection.has(this.state.selected))
+			this.selection = new Set([this.state.selected]);
+		this.view3D.setSelection(this.selection);
 		this.view3D.update();
 		// keeps the 2D view live when side by side; re-frame when patches appear or disappear
 		const count = this.graph.patches.length;
@@ -359,18 +468,29 @@ class App {
 		this.gui?.refresh();
 	}
 
+	/// selects one patch (null: none), and optionally one of its edge numbers
 	selectPatch(id, edge = null) {
+		this.setSelection(id === null ? [] : [id], id, edge);
+	}
+
+	/**
+	 * Selects several patches (moved together in 2D, outlined in green in 3D).
+	 * @param primary the one the sidebar shows and edits
+	 */
+	setSelection(ids, primary = ids.at(-1) ?? null, edge = null) {
 		const hadEdge = this.state.selectedEdge !== null;
-		this.state.selected = id;
+		this.selection = new Set(ids.filter(id => this.graph.getPatch(id)));
+		if (primary !== null && !this.selection.has(primary)) primary = null;
+		this.state.selected = primary;
 		// new patches go to the group of the selected patch
-		const patch = id === null ? null : this.graph.getPatch(id);
+		const patch = primary === null ? null : this.graph.getPatch(primary);
 		if (patch) this.graph.activeGroup = patch.group;
-		this.state.selectedEdge = id === null ? null : edge;
+		this.state.selectedEdge = primary === null ? null : edge;
 		this.gui?.refresh();
+		this.view3D.setSelection(this.selection);
 		if (this.show2D) {
 			if (hadEdge || this.state.selectedEdge !== null) this.rebuild2D(); // edge highlight
-			const group = id === null ? null : this.view2D.groups.get(id);
-			group ? this.transform.attach(group) : this.transform.detach();
+			else this.view2D.setSelection(this.selection);
 		}
 	}
 
@@ -699,22 +819,17 @@ class App {
 
 		if (this.show2D && !was2D) this.rebuild2D(true);
 		else if (this.show2D) this.frame2D();
-		if (!this.show2D) {
-			this.transform.detach();
-			this.view2D.clear();
-		}
+		if (!this.show2D) this.view2D.clear();
 		this.help.update(layout, this.state.editMode);
 		this.gui?.refresh();
 	}
 
 	rebuild2D(frame = false) {
-		this.transform.detach();
 		const { selected, selectedEdge } = this.state;
 		this.view2D.selectedEdge = selectedEdge && selected !== null ? { patchId: selected, key: selectedEdge } : null;
+		this.view2D.selection = new Set(this.selection);
 		this.view2D.rebuild(this.graph, this.viewOptions());
 		this.view2D.setLabelsVisible(this.state.showLabels);
-		const group = this.view2D.groups.get(this.state.selected);
-		if (group) this.transform.attach(group);
 		this.updatePages();
 		if (frame) this.frame2D();
 	}
@@ -877,12 +992,9 @@ class App {
 		this.gui?.refresh();
 	}
 
+	/// what dragging patches does in 2D: translate | rotate (around the center of the selection)
 	setTransformMode(mode) {
 		this.state.transformMode = mode;
-		this.transform.setMode(mode);
-		// in 2D only translations in the plane and rotations around z make sense
-		this.transform.showX = this.transform.showY = mode === 'translate';
-		this.transform.showZ = mode === 'rotate';
 		this.gui?.refresh();
 	}
 
@@ -936,9 +1048,15 @@ class App {
 				if (patchOf(face) !== null) g.removeNode(face);
 				break;
 			}
-			case 'Select':
-				this.selectPatch(patchOf(pick.face));
+			case 'Select': {
+				const id = patchOf(pick.face);
+				if ((event.ctrlKey || event.metaKey) && id !== null) {
+					// adds the patch to the selection, or removes it
+					const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
+					this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
+				} else this.selectPatch(id);
 				break;
+			}
 		}
 		this.lastPointer3D = event;
 		this.updateHover3D();
@@ -982,7 +1100,8 @@ class App {
 			}
 			return;
 		}
-		this.selectPatch(this.view2D.pickPatch(this.raycaster));
+		// clicks on patches are handled by setupDrag2D: here the background deselects (not with Ctrl)
+		if (!event.ctrlKey && !event.metaKey) this.selectPatch(this.view2D.pickPatch(this.raycaster));
 	}
 
 	// ---------- files ----------

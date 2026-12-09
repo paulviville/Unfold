@@ -7,8 +7,8 @@
 const HINTS = {
 	Add: 'Add: click a grey face to start a patch, or an edge next to a patch to extend it',
 	Delete: 'Delete: click a face to remove it and all its children (a root removes the whole patch)',
-	Select: 'Select: click a face to select its patch',
-	'2D': 'Click a patch to move it',
+	Select: 'Select: click a face to select its patch, Ctrl + click to select several',
+	'2D': 'Drag a patch to move it; Ctrl + click or Shift + drag to select several',
 	svg: 'Click a patch to explode or attach it',
 	booklet: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
 	svgBooklet: 'Save 3D SVG adds the view to the selected page, or to the first empty one',
@@ -30,7 +30,10 @@ const SHORTCUTS = {
 		['click an axis (corner gizmo)', 'look along it'],
 	],
 	'2D': [
-		['T, R', 'translate, rotate the selected patch'],
+		['drag a patch', 'move the selected patches (R: turn them, Shift for 15° steps)'],
+		['T, R', 'drag translates, rotates'],
+		['Ctrl + click a patch', 'add it to the selection, or remove it'],
+		['Shift + drag', 'select the patches in a rectangle'],
 		['Esc', 'deselect'],
 		['Shift + click a cut edge', 'move its flap to the other side'],
 		['Alt + click an edge', 'select its number, to place it'],

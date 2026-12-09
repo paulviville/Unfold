@@ -15,6 +15,8 @@ main { flex: 1; min-height: 0; position: relative; display: flex; }
 .pane { flex: 1; position: relative; min-width: 0; overflow: hidden; }
 .pane.hidden { display: none; }
 .pane canvas { display: block; position: absolute; inset: 0; }
+.pane .band { position: absolute; pointer-events: none; border: 1px dashed #0a8a0a; background: rgba(0, 200, 0, 0.08); }
+.pane .band[hidden] { display: none; }
 #views.split .pane:not(.hidden) ~ .pane:not(.hidden) { border-left: 2px solid #999; }
 .pane-title {
 	position: absolute; top: 8px; left: 10px; pointer-events: none;

@@ -200,7 +200,8 @@ function printFolder(folder, app) {
 		set side(side) { app.setSide(side); },
 		x: 0, y: 0, z: 0, // mm, bounding box of the mesh at the current scale
 	};
-	tip(folder.add(state, 'transformMode', ['translate', 'rotate']).name('gizmo').onChange(m => app.setTransformMode(m)), 'Keys T, R');
+	tip(folder.add(state, 'transformMode', ['translate', 'rotate']).name('drag patches').onChange(m => app.setTransformMode(m)),
+		'Keys T, R. Rotate: around the center of the selected patches, Shift for steps of 15°');
 	button(folder, 'Auto arrange', () => app.autoArrange(), 'In rows, ignoring the pages');
 	button(folder, 'Arrange on pages', () => app.arrangeOnPages(), 'Packs the patches so that none crosses a page border');
 	const scale = tip(folder.add(state, 'scale').min(1e-6).name('scale').onFinishChange(update), 'mm per mesh unit');

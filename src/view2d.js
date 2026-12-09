@@ -64,6 +64,8 @@ export class View2D {
 		this.patchLabels = new Map(); // patch id -> sprite (in world space, unrotated)
 		this.showLabels = true;
 		this.selectedEdge = null; // {patchId, key}: highlighted edge number
+		this.selection = new Set(); // ids of the selected patches: green outline
+		this.crossing = new Set();  // ids of the patches spanning several pages: red outline
 	}
 
 	/// options: {flapHeight (mesh units), fontSize (mm), scale (mm per mesh unit), side (outside | inside)}
@@ -106,6 +108,7 @@ export class View2D {
 			group.add(folds);
 			const cuts = new THREE.LineSegments(segmentsGeometry(layout.cuts), new THREE.LineBasicMaterial({ color: 0x000000 }));
 			cuts.name = 'cuts';
+			cuts.renderOrder = 1;
 			group.add(cuts);
 
 			const labels = new THREE.Group();
@@ -137,6 +140,7 @@ export class View2D {
 			group.rotation.z = t.angle;
 			this.groups.set(layout.id, group);
 			this.root.add(group);
+			this.updateOutline(layout.id);
 
 			const patchLabel = makeLabel(graph.patchLabel(layout.id), sizes.patch / options.scale, '#000000', true);
 			patchLabel.visible = this.showLabels;
@@ -263,9 +267,43 @@ export class View2D {
 
 	/// outlines in red the patches that span several pages
 	setCrossing(ids) {
+		this.crossing = ids;
+		this.groups.forEach((_, id) => this.updateOutline(id));
+	}
+
+	/// outlines in green the selected patches
+	setSelection(ids) {
+		this.selection = new Set(ids);
+		this.groups.forEach((_, id) => this.updateOutline(id));
+	}
+
+	/// selected: green, or orange when it also spans several pages; spanning several pages: red
+	updateOutline(id) {
+		const group = this.groups.get(id);
+		if (!group) return;
+		const selected = this.selection.has(id), crossing = this.crossing.has(id);
+		const cuts = group.getObjectByName('cuts');
+		cuts.material.color.set(selected ? (crossing ? 0xff8800 : 0x00c000) : crossing ? 0xdd0000 : 0x000000);
+		cuts.material.depthTest = !selected; // over the neighbouring patches
+	}
+
+	/// ids of the patches whose box meets a rectangle of the z=0 plane (world units)
+	patchesInRect(x0, y0, x1, y1) {
+		const rect = new THREE.Box3(new THREE.Vector3(Math.min(x0, x1), Math.min(y0, y1), -1), new THREE.Vector3(Math.max(x0, x1), Math.max(y0, y1), 1));
+		const ids = [];
 		this.groups.forEach((group, id) => {
-			group.getObjectByName('cuts').material.color.set(ids.has(id) ? 0xdd0000 : 0x000000);
+			const box = new THREE.Box3();
+			group.children.forEach(c => { if (c.isMesh) box.expandByObject(c); });
+			if (!box.isEmpty() && box.intersectsBox(rect)) ids.push(id);
 		});
+		return ids;
+	}
+
+	/// center of the boxes of some patches (world)
+	center(ids) {
+		const box = new THREE.Box3();
+		ids.forEach(id => this.groups.get(id)?.children.forEach(c => { if (c.isMesh) box.expandByObject(c); }));
+		return box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
 	}
 
 	bounds() {
