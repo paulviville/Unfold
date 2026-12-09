@@ -120,6 +120,10 @@ the paper.
 
 **SVG / PDF export** — units are millimetres (`scale` = mm per mesh unit).
 The PDF is vector and printed at 1:1.
+`seen from` ("Layout & print" folder) sets the side of the patches that is drawn,
+in the 2D view, the SVG and the PDF: `outside`, or `inside` to hide the printed
+lines and numbers once assembled. The whole drawing is then mirrored (the
+numbers stay readable), and mountain and valley folds are swapped.
 
 **Layout & print** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
 `fit` for a single page the size of the drawing), its orientation and margin.
@@ -149,7 +153,7 @@ mesh); the graph is stored in trailing comment lines. See
 # edgelabel <patchId> <face> <edge> <size|-> <along|-> <away|->
 # node <face> <parentFace> <edge>
 # flapflip <edge> ...
-# settings <scale> <flap height> <label size>
+# settings <scale> <flap height> <label size> [<outside|inside>]
 # view3d <rx> <ry> <rz>
 # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...
 # groupname <groupId> <name>

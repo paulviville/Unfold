@@ -4,6 +4,7 @@ import { CALLOUT_MODES } from './callouts.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { Booklet, FLIP_MODES, MAX_PAGES } from './booklet.js';
 import { GUIDES } from './guides.js';
+import { SIDES } from './unfold.js';
 
 /**
  * Project file format (".off", still a valid OFF file).
@@ -21,7 +22,7 @@ import { GUIDES } from './guides.js';
  *   # labels <patchId> <edgeSize|-> <patchSize|-> <anchor> <dx> <dy> [<edgeAlong> <edgeAway>]   (sizes and offsets in mm)
  *   # edgelabel <patchId> <face> <edge> <size|-> <along|-> <away|->   (one edge number, mm; - = patch setting)
  *   # flapflip <edge> <edge> ...
- *   # settings <scale mm/unit> <flap height mm> <label size mm>
+ *   # settings <scale mm/unit> <flap height mm> <label size mm> [<outside|inside>]   (side of the patches drawn in 2D)
  *   # view3d <rx> <ry> <rz>              (object rotation in the 3D view, degrees)
  *   # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...   (groups A, B, C… in this order; none: all patches in A)
  *   # groupname <groupId> <name>           (only for renamed groups)
@@ -72,7 +73,7 @@ export function saveProject(graph, settings, booklet = null) {
 	if (graph.flapFlip.size)
 		str += `# flapflip ${[...graph.flapFlip].join(' ')}\n`;
 	if (settings)
-		str += `# settings ${settings.scale} ${settings.flapHeight} ${settings.fontSize}\n`;
+		str += `# settings ${settings.scale} ${settings.flapHeight} ${settings.fontSize} ${settings.side ?? 'outside'}\n`;
 	const r = settings?.rotation;
 	if (r && (r.x || r.y || r.z))
 		str += `# view3d ${r.x} ${r.y} ${r.z}\n`;
@@ -236,7 +237,7 @@ export function loadProject(source) {
 			case 'settings': {
 				const [scale, flapHeight, fontSize] = parts.slice(1).map(parseFloat);
 				if ([scale, flapHeight, fontSize].every(Number.isFinite))
-					settings = { scale, flapHeight, fontSize };
+					settings = { scale, flapHeight, fontSize, side: SIDES.includes(parts[4]) ? parts[4] : 'outside' };
 				break;
 			}
 		}

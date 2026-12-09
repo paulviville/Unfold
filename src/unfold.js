@@ -5,8 +5,12 @@ import * as THREE from '../CMapJS/Libs/three.module.js';
  *
  * Each face is laid out rigidly in its own plane, then hinged onto its parent
  * face along the shared edge. The mesh orientation is preserved, so the
- * resulting 2D layout shows the outside of the surface when viewed from +z.
+ * resulting 2D layout shows the outside of the surface when viewed from +z;
+ * seen from the inside, the layout is mirrored (x -> -x).
  */
+
+/// side of the surface that is drawn, and so printed on
+export const SIDES = ['outside', 'inside'];
 
 const tmp = new THREE.Vector3();
 
@@ -78,8 +82,10 @@ function polygonCentroid(poly) {
 /**
  * Computes the 2D layout of a patch, in its local frame.
  * @param flapHeight flap height in mesh units
+ * @param side see SIDES
  */
-export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight) {
+export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight, side = 'outside') {
+	const inside = side === 'inside';
 	const mesh = graph.mesh;
 	const order = graph.patchFaces(patchId);
 	if (!order.length) return null;
@@ -119,11 +125,16 @@ export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight) {
 	const center = new THREE.Box2().setFromPoints([...dartPos.values()]).getCenter(new THREE.Vector2());
 	dartPos.forEach(p => p.sub(center));
 
-	// mountain when the mesh is convex along the edge of dart d (seen from outside)
+	if (inside) {
+		dartPos.forEach(p => { p.x = -p.x; });
+		faces.forEach(({ poly }) => poly.reverse()); // still CCW
+	}
+
+	// seen from outside, mountain when the mesh is convex along the edge of dart d; the opposite from inside
 	const foldType = (d, f, g) => {
 		const dir = mesh.vertexPos(mesh.phi1(d)).clone().sub(mesh.vertexPos(d));
 		const convex = new THREE.Vector3().crossVectors(mesh.faceNormal[f], mesh.faceNormal[g]).dot(dir) >= 0;
-		return convex ? 'mountain' : 'valley';
+		return convex !== inside ? 'mountain' : 'valley';
 	};
 
 	const folds = [];
@@ -131,8 +142,9 @@ export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight) {
 	for (const { face: f, darts } of faces) {
 		for (const d of darts) {
 			const e = mesh.edgeOf(d);
-			const a = dartPos.get(d);
-			const b = dartPos.get(mesh.phi1(d));
+			// the face is on the left of a -> b
+			const ends = [dartPos.get(d), dartPos.get(mesh.phi1(d))];
+			const [a, b] = inside ? ends.reverse() : ends;
 			const g = mesh.faceOf(mesh.phi2(d));
 			if (g >= 0 && graph.isTreeEdge(e) && graph.facePatch[g] === patchId) {
 				if (graph.faceParent[f] === g)
@@ -158,9 +170,9 @@ export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight) {
 	};
 }
 
-export function unfoldAll(graph, flapHeight) {
+export function unfoldAll(graph, flapHeight, side) {
 	const numbers = computeEdgeNumbers(graph);
-	return graph.patches.map(p => unfoldPatch(graph, p.id, numbers, flapHeight)).filter(Boolean);
+	return graph.patches.map(p => unfoldPatch(graph, p.id, numbers, flapHeight, side)).filter(Boolean);
 }
 
 /// Places patches without transform in rows so that they don't overlap.
@@ -196,6 +208,23 @@ export function autoArrange(graph, layouts, all = false) {
 		graph.getPatch(l.id).transform = { x: x - l.box.min.x, y: y - l.box.max.y, angle: 0 };
 		x += size.x + gap;
 		rowHeight = Math.max(rowHeight, size.y);
+	}
+}
+
+/**
+ * Mirrors the placement of the patches and of their numbers (x -> 2 * axis - x),
+ * to go with layouts seen from the other side: the whole drawing is then
+ * mirrored, so patches that didn't overlap still don't.
+ */
+export function mirrorPlacement(graph, axis) {
+	for (const patch of graph.patches) {
+		const t = patch.transform, l = patch.labels;
+		if (t) patch.transform = { x: 2 * axis - t.x, y: t.y, angle: -t.angle };
+		l.dx = -l.dx;
+		l.anchor = l.anchor.replace(/left|right/, h => (h === 'left' ? 'right' : 'left'));
+		// the reading direction along an edge is reversed
+		l.edgeAlong = -l.edgeAlong;
+		Object.values(patch.edgeLabels).forEach(o => { if (o.along !== null) o.along = -o.along; });
 	}
 }
 

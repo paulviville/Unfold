@@ -66,13 +66,13 @@ export class View2D {
 		this.selectedEdge = null; // {patchId, key}: highlighted edge number
 	}
 
-	/// options: {flapHeight (mesh units), fontSize (mm), scale (mm per mesh unit)}
+	/// options: {flapHeight (mesh units), fontSize (mm), scale (mm per mesh unit), side (outside | inside)}
 	rebuild(graph, options) {
 		this.graph = graph;
 		this.options = options;
 		this.clear();
 
-		const layouts = unfoldAll(graph, options.flapHeight);
+		const layouts = unfoldAll(graph, options.flapHeight, options.side);
 		autoArrange(graph, layouts);
 		this.layouts = new Map(layouts.map(l => [l.id, l]));
 

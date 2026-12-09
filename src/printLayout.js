@@ -17,6 +17,7 @@ export const DEFAULT_PRINT_OPTIONS = {
 	flapHeight: 6,      // mm
 	fontSize: 3,        // mm
 	fillFaces: true,
+	side: 'outside',    // side of the surface that is drawn: outside | inside
 	margin: 10,         // mm
 	strokeWidth: 0.25,  // mm
 };
@@ -25,7 +26,7 @@ export function buildPrintLayout(graph, userOptions) {
 	const options = { ...DEFAULT_PRINT_OPTIONS, ...userOptions };
 	const { scale, flapHeight, fontSize } = options;
 
-	const layouts = unfoldAll(graph, flapHeight / scale);
+	const layouts = unfoldAll(graph, flapHeight / scale, options.side);
 	autoArrange(graph, layouts);
 
 	const box = new THREE.Box2();

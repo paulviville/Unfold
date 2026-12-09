@@ -1,7 +1,8 @@
+import * as THREE from '../CMapJS/Libs/three.module.js';
 import { GUI } from '../CMapJS/Libs/dat.gui.module.js';
 import { LABEL_ANCHORS } from './patchGraph.js';
 import { PAGE_FORMATS } from './pdfExport.js';
-import { edgeKey, edgeLabelSettings } from './unfold.js';
+import { SIDES, edgeKey, edgeLabelSettings } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { CALLOUT_MODES } from './callouts.js';
 import { FLIP_MODES, MAX_PAGES } from './booklet.js';
@@ -194,16 +195,40 @@ function printFolder(folder, app) {
 	const state = app.state;
 	const updatePages = () => app.updatePages();
 	const update = () => app.updatePrintSettings();
+	const ui = {
+		get side() { return state.side; },
+		set side(side) { app.setSide(side); },
+		x: 0, y: 0, z: 0, // mm, bounding box of the mesh at the current scale
+	};
 	tip(folder.add(state, 'transformMode', ['translate', 'rotate']).name('gizmo').onChange(m => app.setTransformMode(m)), 'Keys T, R');
 	button(folder, 'Auto arrange', () => app.autoArrange(), 'In rows, ignoring the pages');
 	button(folder, 'Arrange on pages', () => app.arrangeOnPages(), 'Packs the patches so that none crosses a page border');
-	tip(folder.add(state, 'scale').min(1e-6).name('scale').onFinishChange(update), 'mm per mesh unit');
+	const scale = tip(folder.add(state, 'scale').min(1e-6).name('scale').onFinishChange(update), 'mm per mesh unit');
+	scale.__precision = 3; // shown decimals; dat.gui infers 0 from the default, and a step would round the value
+	// mesh size along each axis: changing one sets the scale, and so the other two
+	const extent = () => app.mesh?.bbox && !app.mesh.bbox.isEmpty() ? app.mesh.bbox.getSize(new THREE.Vector3()) : null;
+	const sizes = ['x', 'y', 'z'].map(axis =>
+		tip(folder.add(ui, axis).min(0).step(0.1).name(`size ${axis.toUpperCase()}`).onFinishChange(mm => {
+			const length = extent()?.[axis];
+			if (length > 0 && mm > 0) state.scale = mm / length;
+			update();
+		}), `mm, bounding box of the mesh along ${axis.toUpperCase()}; proportions are kept, the scale follows`));
 	tip(folder.add(state, 'flapHeight', 0, 30).name('flap height').onFinishChange(update), 'mm');
+	tip(folder.add(ui, 'side', SIDES).name('seen from'),
+		'Side of the patches that is printed. inside: mirrored, so that the lines and numbers are hidden once assembled');
 	tip(folder.add(state, 'fillFaces').name('fill faces'), 'With the patch color, in the exported SVG and PDF');
 	tip(folder.add(state, 'pageFormat', PAGE_FORMATS).name('paper').onChange(updatePages), 'fit: one page the size of the drawing');
 	folder.add(state, 'pageOrientation', ['portrait', 'landscape']).name('orientation').onChange(updatePages);
 	tip(folder.add(state, 'pageMargin', 0, 30, 1).name('margin').onFinishChange(updatePages), 'mm, unprinted border of each page');
 	folder.add(state, 'showPages').name('show page grid').onChange(updatePages);
+
+	return () => {
+		const size = extent();
+		['x', 'y', 'z'].forEach((axis, i) => {
+			ui[axis] = size ? size[axis] * state.scale : 0;
+			enable(sizes[i], size?.[axis] > 0); // a flat mesh has no size along one axis
+		});
+	};
 }
 
 function svgFolder(folder, app) {

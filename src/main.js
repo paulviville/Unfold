@@ -8,8 +8,8 @@ import { exportSvg } from './svgExport.js';
 import { exportPdf } from './pdfExport.js';
 import { parseMeshFile, MESH_EXTENSIONS } from './meshFormats.js';
 import { PatchGraph, defaultLabels } from './patchGraph.js';
-import { autoArrange, unfoldAll, edgeKey } from './unfold.js';
-import { pageSpec, patchPrintBox, crossesPages, arrangeOnPages } from './pageGrid.js';
+import { autoArrange, unfoldAll, mirrorPlacement, edgeKey } from './unfold.js';
+import { pageSpec, cellRange, patchPrintBox, crossesPages, arrangeOnPages } from './pageGrid.js';
 import { View3D } from './view3d.js';
 import { View2D } from './view2d.js';
 import { ViewSvg3D } from './viewSvg3d.js';
@@ -56,6 +56,7 @@ function onClick(element, handler, ignore = () => false) {
 const PROJECT_DEFAULTS = {
 	flapHeight: 6,       // mm
 	fontSize: 3.5,       // mm
+	side: 'outside',     // side of the patches drawn in 2D: outside | inside (mirrored)
 	// 3D (SVG) view
 	svgShading: 'grey',  // color | grey
 	svgEdges: 'outlines', // outlines | all | none
@@ -655,7 +656,28 @@ class App {
 
 	viewOptions() {
 		const s = this.state;
-		return { flapHeight: s.flapHeight / s.scale, fontSize: s.fontSize, scale: s.scale };
+		return { flapHeight: s.flapHeight / s.scale, fontSize: s.fontSize, scale: s.scale, side: s.side };
+	}
+
+	unfold() {
+		const { flapHeight, side } = this.viewOptions();
+		return unfoldAll(this.graph, flapHeight, side);
+	}
+
+	/// side of the patches drawn in 2D (see SIDES); the drawing is mirrored within the columns of pages it uses
+	setSide(side) {
+		if (side === this.state.side) return;
+		const { spec, boxes } = this.pageCheck();
+		if (boxes.size) {
+			const list = [...boxes.values()];
+			const ranges = spec && list.map(b => cellRange(b, spec));
+			const [min, max] = spec
+				? [Math.min(...ranges.map(r => r.c0)) * spec.pw, (Math.max(...ranges.map(r => r.c1)) + 1) * spec.pw]
+				: [Math.min(...list.map(b => b.min.x)), Math.max(...list.map(b => b.max.x))];
+			mirrorPlacement(this.graph, (min + max) / 2 / this.state.scale);
+		}
+		this.state.side = side;
+		this.updatePrintSettings();
 	}
 
 	/// layout: see LAYOUTS
@@ -698,7 +720,7 @@ class App {
 	}
 
 	autoArrange() {
-		const layouts = unfoldAll(this.graph, this.viewOptions().flapHeight);
+		const layouts = this.unfold();
 		autoArrange(this.graph, layouts, true);
 		this.rebuild2D(true);
 	}
@@ -711,7 +733,7 @@ class App {
 		const spec = pageSpec(s);
 		let layouts = this.view2D.layouts;
 		if (!this.show2D || !layouts) {
-			const list = unfoldAll(this.graph, this.viewOptions().flapHeight);
+			const list = this.unfold();
 			autoArrange(this.graph, list);
 			layouts = new Map(list.map(l => [l.id, l]));
 		}
@@ -741,7 +763,7 @@ class App {
 			this.message('Choose a paper size (PDF pages) first', true);
 			return;
 		}
-		const layouts = unfoldAll(this.graph, this.viewOptions().flapHeight);
+		const layouts = this.unfold();
 		autoArrange(this.graph, layouts); // gives a transform to patches that have none
 		const oversize = arrangeOnPages(this.graph, layouts, spec, s.scale, s.fontSize);
 		if (this.show2D) this.rebuild2D(true);
@@ -1006,7 +1028,7 @@ class App {
 
 	printOptions() {
 		const s = this.state;
-		return { scale: s.scale, flapHeight: s.flapHeight, fontSize: s.fontSize, fillFaces: s.fillFaces };
+		return { scale: s.scale, flapHeight: s.flapHeight, fontSize: s.fontSize, fillFaces: s.fillFaces, side: s.side };
 	}
 
 	openFile() {
