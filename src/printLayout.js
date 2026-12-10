@@ -84,7 +84,7 @@ export function buildPrintLayout(graph, userOptions) {
 			items.push({ type: 'text', kind: 'edge', text: String(cut.number), x: p.x, y: p.y, size, angle, baseline: true });
 			if (cut.flap) {
 				// centered on the flap, reading from the flap side
-				const q = a.clone().add(b).multiplyScalar(0.5).addScaledVector(inward, -Math.min(flapHeight, len * 0.45) * 0.5);
+				const q = cut.flap.map(toPrint).reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(4);
 				below.push({ type: 'text', kind: 'flap', text: String(cut.number), x: q.x, y: q.y, size, angle: angle + 180 });
 			}
 		}

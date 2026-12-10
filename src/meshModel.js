@@ -212,6 +212,7 @@ export class MeshModel {
 	edgeOf(d) { return this.edgeIndexOfCell[this.map.cell(this.map.edge, d)]; }
 	phi2(d) { return this.map.phi2[d]; }
 	phi1(d) { return this.map.phi1[d]; }
+	phi_1(d) { return this.map.phi_1[d]; }
 	vertexPos(d) { return this.position[this.map.cell(this.map.vertex, d)]; }
 
 	/// darts of face f in order

@@ -46,17 +46,37 @@ export function hasFlap(graph, d) {
 	return (d < d2) !== flip;
 }
 
-function flapPolygon(a, b, height) {
+/// interior angle of the face of dart d at the start vertex of d
+function cornerAngle(mesh, d) {
+	const p = mesh.vertexPos(d);
+	const next = mesh.vertexPos(mesh.phi1(d)).clone().sub(p);
+	const prev = mesh.vertexPos(mesh.phi_1(d)).clone().sub(p);
+	const angle = next.angleTo(prev);
+	const reflex = next.cross(prev).dot(mesh.faceNormal[mesh.faceOf(d)]) < 0;
+	return reflex ? 2 * Math.PI - angle : angle;
+}
+
+/**
+ * Flap of edge a -> b. Once folded it lies on the face it is glued to, so its
+ * sides are capped to the angles of that face at a and b, not to stick out.
+ */
+function flapPolygon(a, b, height, angleA, angleB) {
 	const dir = new THREE.Vector2().subVectors(b, a);
 	const len = dir.length();
 	dir.divideScalar(len);
 	const out = new THREE.Vector2(dir.y, -dir.x); // right side = outside of a CCW face
-	const h = Math.min(height, len * 0.45);
-	const t = Math.min(h, len * 0.3);
+	let h = Math.min(height, len * 0.45);
+	// inset of each side per unit of height
+	const slope = Math.min(1, len * 0.3 / h);
+	const cot = angle => 1 / Math.tan(Math.max(angle, 1e-3));
+	const slopeA = angleA < Math.PI / 2 ? Math.max(slope, cot(angleA)) : slope;
+	const slopeB = angleB < Math.PI / 2 ? Math.max(slope, cot(angleB)) : slope;
+	// lower the flap rather than let its sides cross
+	h = Math.min(h, len * 0.9 / (slopeA + slopeB));
 	return [
 		a.clone(),
-		a.clone().addScaledVector(out, h).addScaledVector(dir, t),
-		b.clone().addScaledVector(out, h).addScaledVector(dir, -t),
+		a.clone().addScaledVector(out, h).addScaledVector(dir, h * slopeA),
+		b.clone().addScaledVector(out, h).addScaledVector(dir, -h * slopeB),
 		b.clone(),
 	];
 }
@@ -152,7 +172,14 @@ export function unfoldPatch(graph, patchId, edgeNumbers, flapHeight, side = 'out
 				continue;
 			}
 			const border = g < 0;
-			const flap = !border && hasFlap(graph, d) ? flapPolygon(a, b, flapHeight) : null;
+			let flap = null;
+			if (!border && hasFlap(graph, d)) {
+				// angles of the opposite face g at the start and end of d
+				const d2 = mesh.phi2(d);
+				const angles = [cornerAngle(mesh, mesh.phi1(d2)), cornerAngle(mesh, d2)];
+				if (inside) angles.reverse(); // like a and b
+				flap = flapPolygon(a, b, flapHeight, ...angles);
+			}
 			// the flap folds along the edge like the faces it joins
 			cuts.push({ a, b, e, d, f, number: edgeNumbers[e], border, flap, foldType: flap ? foldType(d, f, g) : null });
 		}
