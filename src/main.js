@@ -35,6 +35,9 @@ const CLICK_TOLERANCE = 5; // px
 const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
 const DEG = Math.PI / 180;
 
+/// settings of the edge numbers: name for a single edge -> name for the whole patch (see defaultLabels)
+const EDGE_SETTINGS = { size: 'edgeSize', along: 'edgeAlong', away: 'edgeAway' };
+
 /// views, in the order of the tabs and of the Tab key: name of the tab -> state.layout
 const LAYOUTS = {
 	'3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg',
@@ -547,12 +550,12 @@ class App {
 
 	// ----- labels -----
 
-	/// sets a label setting of the selected patch (see defaultLabels)
+	/// sets the patchSize, anchor, dx or dy of the number of the selected patch (see defaultLabels)
 	setPatchLabel(field, value) {
 		const patch = this.selectedPatch;
 		if (!patch) return;
 		patch.labels[field] = value;
-		this.updatePatchLabels(patch.id, !['anchor', 'dx', 'dy'].includes(field));
+		this.updatePatchLabels(patch.id, field === 'patchSize');
 	}
 
 	resetPatchLabels() {
@@ -577,7 +580,7 @@ class App {
 		const patch = this.selectedPatch;
 		if (!patch || !this.state.selectedEdge) return;
 		delete patch.edgeLabels[this.state.selectedEdge];
-		if (this.show2D) this.rebuild2D();
+		this.updatePatchLabels(patch.id, true);
 		this.gui.refresh();
 	}
 
@@ -586,16 +589,17 @@ class App {
 		this.selectPatch(this.state.selected, key);
 	}
 
-	/// sets a per-edge label override of the selected edge (value null: inherit the patch setting)
-	setEdgeLabel(field, value) {
-		const patch = this.graph.getPatch(this.state.selected);
-		const key = this.state.selectedEdge;
-		if (!patch || !key) return;
-		const o = patch.edgeLabels[key] ??= { size: null, along: null, away: null };
-		o[field] = value;
-		if (o.size === null && o.along === null && o.away === null) delete patch.edgeLabels[key];
-		if (this.show2D) this.rebuild2D();
-		this.gui?.refresh();
+	/**
+	 * Sets the size, along or away of edge numbers of the selected patch.
+	 * @param key edgeKey(face, edge) of a single one, null: all those without a setting of their own
+	 */
+	setEdgeLabel(key, field, value) {
+		const patch = this.selectedPatch;
+		if (!patch) return;
+		if (key) (patch.edgeLabels[key] ??= { size: null, along: null, away: null })[field] = value;
+		else patch.labels[EDGE_SETTINGS[field]] = value;
+		this.updatePatchLabels(patch.id, true);
+		this.gui.refresh();
 	}
 
 	setPatchColor(id, color) {
@@ -701,11 +705,13 @@ class App {
 		for (const g of this.graph.groups) {
 			const patches = this.graph.groupPatches(g.id);
 			g.exploded = view.explodedGroups.includes(g.id);
+			g.unlabelled = false; // saved per patch
 			// a group with nothing to show is hidden as a whole
 			g.hidden = patches.length > 0 && !patches.some(p => view.shown.includes(p.id));
 			patches.forEach(p => {
 				p.hidden = !g.hidden && !view.shown.includes(p.id);
 				p.exploded = view.exploded.includes(p.id);
+				p.unlabelled = (view.unlabelled ?? []).includes(p.id);
 			});
 		}
 		if (!this.showSvg) this.setLayout('svgBooklet');

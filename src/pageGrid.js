@@ -1,5 +1,5 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
-import { applyTransform, labelSizes, patchLabelPosition } from './unfold.js';
+import { applyTransform, patchLabelSize, patchLabelPosition } from './unfold.js';
 
 /**
  * Page grid used to print on standard paper.
@@ -67,7 +67,7 @@ export function patchPrintBox(layout, patch, scale, fontSize, text = 'P00') {
 	layout.faces.forEach(({ poly }) => poly.forEach(add));
 	layout.cuts.forEach(({ flap }) => flap && flap.forEach(add));
 
-	const size = labelSizes(patch, fontSize).patch;
+	const size = patchLabelSize(patch, fontSize);
 	const lp = patchLabelPosition(layout, patch, text, size, scale);
 	const half = new THREE.Vector2(text.length * 0.3 * size, size / 2);
 	const c = new THREE.Vector2(lp.x * scale, -lp.y * scale);

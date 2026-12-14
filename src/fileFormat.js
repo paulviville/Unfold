@@ -26,8 +26,9 @@ import { SIDES } from './unfold.js';
  *   # view3d <rx> <ry> <rz>              (object rotation in the 3D view, degrees)
  *   # group <groupId> <shown 0|1> <exploded 0|1> <patchId> ...   (groups A, B, C… in this order; none: all patches in A)
  *   # groupname <groupId> <name>           (only for renamed groups)
- *   # patchview <patchId> <shown 0|1> <exploded 0|1> [<highlighted 0|1>]   (3D (SVG) view, only for non-default patches)
+ *   # patchview <patchId> <shown 0|1> <exploded 0|1> [<highlighted 0|1> [<numbered 0|1>]]   (3D (SVG) view, only for non-default patches)
  *   # highlightgroups <groupId> ...        (3D (SVG) view: groups drawn darker)
+ *   # unlabelledgroups <groupId> ...       (3D (SVG) view: groups without patch numbers)
  *   # svg3d <color|grey> <outlines|all|none> <explode distance, fraction of the mesh size> [<show rest of mesh 0|1> [<group explode distance> [<patch numbers merged|patches|none> <size px> [<whole mesh 0|1>]]]]
  *   # pages <paper> <portrait|landscape> <margin mm>  (page grid used by the PDF export)
  *   # booklet {pages, margin, numbers, flip, ownTitle}   (JSON, see booklet.js)
@@ -86,9 +87,11 @@ export function saveProject(graph, settings, booklet = null) {
 		if (g.name) str += `# groupname ${g.id} ${g.name}\n`;
 	const lit = graph.groups.filter(g => g.highlighted);
 	if (lit.length) str += `# highlightgroups ${lit.map(g => g.id).join(' ')}\n`;
-	const view = graph.patches.filter(p => p.hidden || p.exploded || p.highlighted);
+	const bare = graph.groups.filter(g => g.unlabelled);
+	if (bare.length) str += `# unlabelledgroups ${bare.map(g => g.id).join(' ')}\n`;
+	const view = graph.patches.filter(p => p.hidden || p.exploded || p.highlighted || p.unlabelled);
 	if (view.length)
-		str += view.map(p => `# patchview ${p.id} ${p.hidden ? 0 : 1} ${p.exploded ? 1 : 0} ${p.highlighted ? 1 : 0}\n`).join('');
+		str += view.map(p => `# patchview ${p.id} ${p.hidden ? 0 : 1} ${p.exploded ? 1 : 0} ${p.highlighted ? 1 : 0} ${p.unlabelled ? 0 : 1}\n`).join('');
 	if (settings?.svgShading)
 		str += `# svg3d ${settings.svgShading} ${settings.svgEdges} ${settings.svgExplode} ${settings.svgShowRest === false ? 0 : 1} ${settings.svgGroupExplode ?? 0.3} ${settings.svgLabels ?? 'merged'} ${settings.svgLabelSize ?? 15} ${settings.svgWholeMesh ? 1 : 0}\n`;
 	if (settings?.pageFormat)
@@ -106,7 +109,7 @@ function saveBooklet(booklet, graph) {
 	return `# booklet ${json({ pages, margin, numbers, flip, ownTitle })}\n` + booklet.pictures.map(({ page, x, y, w, h, view, guide }) => {
 		if (guide) return `# picture ${json({ page, x, y, w, h, guide })}\n`;
 		const ids = { explodedGroups: view.explodedGroups.filter(group) };
-		for (const key of ['shown', 'hidden', 'exploded', 'highlighted']) ids[key] = (view[key] ?? []).filter(patch);
+		for (const key of ['shown', 'hidden', 'exploded', 'highlighted', 'unlabelled']) ids[key] = (view[key] ?? []).filter(patch);
 		return `# picture ${json({ page, x, y, w, h, view: { ...view, ...ids } })}\n`;
 	}).join('');
 }
@@ -130,7 +133,7 @@ function loadBooklet(settings, pictures, warnings) {
 		const placed = p && Number.isInteger(p.page) && p.page >= 0 && p.page < booklet.pages && numbers([p.x, p.y, p.w, p.h]);
 		const valid = placed && guide ? GUIDES.includes(guide) && !booklet.pictures.some(q => q.guide === guide) : placed && v &&
 			numbers(v.camera) && v.camera.length === 7 && numbers([v.distance, v.width, v.height, v.explode, v.groupExplode, v.labelSize]) &&
-			v.width > 0 && v.height > 0 && v.labelSize > 0 && [v.shown, v.hidden, v.exploded, v.explodedGroups, v.highlighted ?? []].every(numbers) &&
+			v.width > 0 && v.height > 0 && v.labelSize > 0 && [v.shown, v.hidden, v.exploded, v.explodedGroups, v.highlighted ?? [], v.unlabelled ?? []].every(numbers) &&
 			SVG3D_SHADING.includes(v.shading) && SVG3D_EDGES.includes(v.edges) && Object.values(CALLOUT_MODES).includes(v.labels);
 		if (!valid) { warnings.push(`invalid picture: ${line.slice(0, 80)}`); continue; }
 		const picture = { id: booklet.nextId++, ...(guide ? { guide } : { view: v }), page: p.page, x: p.x, y: p.y, w: p.w, h: p.h };
@@ -157,6 +160,7 @@ export function loadProject(source) {
 	const groups = [];
 	const groupNames = [];
 	const highlightGroups = [];
+	const unlabelledGroups = [];
 	let bookletLine = null;
 	const pictureLines = [];
 	for (const line of comments) {
@@ -201,16 +205,20 @@ export function loadProject(source) {
 				groupNames.push({ id: parseInt(parts[1]), name: parts.slice(2).join(' '), line });
 				break;
 			case 'patchview': {
-				const [id, visible, exploded, highlighted] = parts.slice(1);
+				const [id, visible, exploded, highlighted, numbered] = parts.slice(1);
 				const patch = graph.getPatch(parseInt(id));
 				if (!patch) { warnings.push(`view settings for unknown patch: ${line}`); break; }
 				patch.hidden = visible === '0';
 				patch.exploded = exploded === '1';
 				patch.highlighted = highlighted === '1';
+				patch.unlabelled = numbered === '0';
 				break;
 			}
 			case 'highlightgroups':
 				highlightGroups.push(...parts.slice(1).map(Number));
+				break;
+			case 'unlabelledgroups':
+				unlabelledGroups.push(...parts.slice(1).map(Number));
 				break;
 			case 'svg3d': {
 				const [svgShading, svgEdges, explode, rest, groupExplode, labels, labelSize, whole] = parts.slice(1);
@@ -295,6 +303,11 @@ export function loadProject(source) {
 		const group = graph.getGroup(id);
 		if (group) group.highlighted = true;
 		else warnings.push(`highlight of unknown group ${id}`);
+	}
+	for (const id of unlabelledGroups) {
+		const group = graph.getGroup(id);
+		if (group) group.unlabelled = true;
+		else warnings.push(`numbers off for unknown group ${id}`);
 	}
 
 	const booklet = loadBooklet(bookletLine, pictureLines, warnings);

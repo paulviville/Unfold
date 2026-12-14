@@ -92,8 +92,9 @@ function labelledRuns(graph, shown, exploded, explodedGroups, mode) {
  * @param exploded ids of the exploded patches
  * @param explodedGroups ids of the exploded groups
  * @param area visible part of the drawing: [left, top, right, bottom]
+ * @param unlabelled ids of the patches left without a number
  */
-export function patchCallouts(graph, faces, exploded, explodedGroups, mode, [left, top, right, bottom]) {
+export function patchCallouts(graph, faces, exploded, explodedGroups, mode, [left, top, right, bottom], unlabelled = new Set()) {
 	const boxes = faces.map(({ screen }) => {
 		const xs = screen.map(p => p[0]), ys = screen.map(p => p[1]);
 		return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -109,7 +110,7 @@ export function patchCallouts(graph, faces, exploded, explodedGroups, mode, [lef
 
 	const byPatch = new Map();
 	for (const face of faces) {
-		if (face.patch === null) continue;
+		if (face.patch === null || unlabelled.has(face.patch)) continue;
 		if (!byPatch.has(face.patch)) byPatch.set(face.patch, []);
 		byPatch.get(face.patch).push(face.screen);
 	}

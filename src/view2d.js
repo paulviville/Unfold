@@ -1,5 +1,5 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
-import { unfoldAll, autoArrange, labelSizes, patchLabelPosition, edgeLabelPlacement, edgeLabelSettings, edgeKey } from './unfold.js';
+import { unfoldAll, autoArrange, patchLabelSize, patchLabelPosition, edgeLabelPlacement, edgeLabelSettings, edgeKey } from './unfold.js';
 import { usedPages, cellRange } from './pageGrid.js';
 
 function makeLabel(text, height, color = '#000000', bold = false) {
@@ -81,7 +81,6 @@ export class View2D {
 		const unit = options.fontSize / options.scale;
 		for (const layout of layouts) {
 			const patch = graph.getPatch(layout.id);
-			const sizes = labelSizes(patch, options.fontSize);
 			const group = new THREE.Group();
 			group.userData.patchId = layout.id;
 
@@ -142,7 +141,7 @@ export class View2D {
 			this.root.add(group);
 			this.updateOutline(layout.id);
 
-			const patchLabel = makeLabel(graph.patchLabel(layout.id), sizes.patch / options.scale, '#000000', true);
+			const patchLabel = makeLabel(graph.patchLabel(layout.id), patchLabelSize(patch, options.fontSize) / options.scale, '#000000', true);
 			patchLabel.visible = this.showLabels;
 			this.patchLabels.set(layout.id, patchLabel);
 			this.root.add(patchLabel);
@@ -176,7 +175,7 @@ export class View2D {
 		if (!sprite) return;
 		const patch = this.graph.getPatch(id);
 		const text = this.graph.patchLabel(id);
-		const size = labelSizes(patch, this.options.fontSize).patch;
+		const size = patchLabelSize(patch, this.options.fontSize);
 		const p = patchLabelPosition(this.layouts.get(id), patch, text, size, this.options.scale);
 		sprite.position.set(p.x, p.y, 0.02);
 	}

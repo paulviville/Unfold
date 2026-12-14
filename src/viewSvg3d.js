@@ -95,7 +95,8 @@ export function patchExplodeOffsets(graph, groupId) {
 }
 
 /**
- * Which patches are shown, exploded and highlighted, as sets of ids: {shown, hidden, exploded, explodedGroups, highlighted}.
+ * Which patches are shown, exploded, highlighted and left without a number, as sets of ids:
+ * {shown, hidden, exploded, explodedGroups, highlighted, unlabelled}.
  * A patch neither shown nor hidden (created after a view was saved) is drawn like the faces in no patch.
  */
 export function patchStates(graph) {
@@ -107,6 +108,7 @@ export function patchStates(graph) {
 		exploded: ids(graph.patches.filter(p => p.exploded)),
 		explodedGroups: ids(graph.groups.filter(g => g.exploded)),
 		highlighted: ids(graph.patches.filter(p => p.highlighted || graph.getGroup(p.group)?.highlighted)),
+		unlabelled: ids(graph.patches.filter(p => p.unlabelled || graph.getGroup(p.group)?.unlabelled)),
 	};
 }
 
@@ -235,7 +237,7 @@ export function renderPatchesSvg(graph, camera, width, height, matrix, options) 
 	if (options.labels && options.labels !== 'none') {
 		const none = new Set();
 		const callouts = patchCallouts(graph, faces, options.wholeMesh ? none : states.exploded,
-			options.wholeMesh ? none : states.explodedGroups, options.labels, [0, 0, width, height]);
+			options.wholeMesh ? none : states.explodedGroups, options.labels, [0, 0, width, height], states.unlabelled);
 		out.push(calloutsSvg(calloutItems(callouts, drawingBox(faces)[0], height, options)));
 	}
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n${out.join('\n')}\n</svg>`;
@@ -342,7 +344,7 @@ export class ViewSvg3D {
 
 	/**
 	 * Patch list shown over the view: one row per group and patch with "show",
-	 * "explode" and "highlight" check boxes, then buttons exploding / attaching every
+	 * "explode", "highlight" and "number" check boxes, then buttons exploding / attaching every
 	 * patch. onChange() is called after any change.
 	 */
 	updateList(graph, onChange) {
@@ -359,20 +361,22 @@ export class ViewSvg3D {
 			const patches = graph.groupPatches(g.id);
 			if (!patches.length) continue;
 			rows.push(row([`group ${escapeXml(graph.groupLabel(g.id))}`, box('group', g.id, 'shown', !g.hidden), box('group', g.id, 'exploded', g.exploded),
-				box('group', g.id, 'highlighted', g.highlighted)],
+				box('group', g.id, 'highlighted', g.highlighted), box('group', g.id, 'labelled', !g.unlabelled)],
 				'group' + (g.hidden ? ' off' : '')));
 			for (const p of patches)
 				rows.push(row([
 					`<span class="swatch" style="background:${p.color}"></span>${escapeXml(graph.patchLabel(p.id))}`,
 					box('patch', p.id, 'shown', !p.hidden), box('patch', p.id, 'exploded', p.exploded),
 					box('patch', p.id, 'highlighted', p.highlighted || g.highlighted),
+					box('patch', p.id, 'labelled', !p.unlabelled && !g.unlabelled),
 				], 'patch' + (g.hidden ? ' off' : '')));
 		}
 		const used = graph.groups.filter(g => graph.groupPatches(g.id).length);
 		this.list.innerHTML = graph.patches.length
-			? `<table><tr><th></th><th>show</th><th>explode</th><th>highlight</th></tr>` +
+			? `<table><tr><th></th><th>show</th><th>explode</th><th>highlight</th><th title="Patch number shown">number</th></tr>` +
 				row(['<i>all groups</i>', box('all', '', 'shown', used.every(g => !g.hidden) && graph.patches.every(p => !p.hidden)),
-					box('all', '', 'exploded', used.every(g => g.exploded)), box('all', '', 'highlighted', used.every(g => g.highlighted))], 'group') +
+					box('all', '', 'exploded', used.every(g => g.exploded)), box('all', '', 'highlighted', used.every(g => g.highlighted)),
+					box('all', '', 'labelled', used.every(g => !g.unlabelled) && graph.patches.every(p => !p.unlabelled))], 'group') +
 				rows.join('') + '</table><div class="buttons">patches: ' +
 				'<button data-explode="1">explode all</button> <button data-explode="">attach all</button></div>'
 			: '<i>no patches</i>';
@@ -387,14 +391,26 @@ export class ViewSvg3D {
 			if (!field) return;
 			const on = e.target.checked;
 			if (kind === 'all') {
-				// show, highlight: every group and patch; explode: the groups
+				// show, highlight, number: every group and patch; explode: the groups
 				if (field === 'shown') [...graph.groups, ...graph.patches].forEach(o => { o.hidden = !on; });
+				else if (field === 'labelled') [...graph.groups, ...graph.patches].forEach(o => { o.unlabelled = !on; });
 				else if (field === 'highlighted') [...graph.groups, ...graph.patches].forEach(o => { o.highlighted = on; });
 				else graph.groups.forEach(g => { g.exploded = on; });
 			} else {
 				const o = kind === 'group' ? graph.getGroup(Number(id)) : graph.getPatch(Number(id));
 				if (field === 'shown') o.hidden = !on;
-				else if (field === 'highlighted') {
+				else if (field === 'labelled') {
+					o.unlabelled = !on;
+					// like highlight: a group's patches follow; a patch numbered again in an unnumbered group: the group lets the others go
+					if (kind === 'group') graph.groupPatches(o.id).forEach(p => { p.unlabelled = !on; });
+					else if (on) {
+						const g = graph.getGroup(o.group);
+						if (g?.unlabelled) {
+							g.unlabelled = false;
+							graph.groupPatches(g.id).forEach(p => { p.unlabelled = p.id !== o.id; });
+						}
+					}
+				} else if (field === 'highlighted') {
 					o.highlighted = on;
 					// a group: its patches follow; a patch turned off in a highlighted group: the group lets the others go
 					if (kind === 'group') graph.groupPatches(o.id).forEach(p => { p.highlighted = on; });

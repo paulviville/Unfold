@@ -2,7 +2,7 @@ import * as THREE from '../CMapJS/Libs/three.module.js';
 import { GUI } from '../CMapJS/Libs/dat.gui.module.js';
 import { LABEL_ANCHORS } from './patchGraph.js';
 import { PAGE_FORMATS } from './pdfExport.js';
-import { SIDES, edgeKey, edgeLabelSettings } from './unfold.js';
+import { SIDES, edgeKey, edgeLabelSettings, patchLabelSize } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { CALLOUT_MODES } from './callouts.js';
 import { FLIP_MODES, MAX_PAGES } from './booklet.js';
@@ -146,48 +146,51 @@ function labelFolder(folder, app) {
 	tip(folder.add(state, 'fontSize', 1, 20).name('default size').onFinishChange(() => app.updatePrintSettings()),
 		'mm, for the patches without a size of their own');
 
-	// ----- numbers of the selected patch (effective values) -----
-	const ui = { edgeSize: 3, edgeAlong: 0, edgeAway: 0, patchSize: 5, anchor: 'center', dx: 0, dy: 0 };
-	const set = key => value => app.setPatchLabel(key, value);
-	const ofPatch = [
-		tip(folder.add(ui, 'edgeSize', 0.5, 30, 0.1).name('edge number size').onFinishChange(set('edgeSize')), 'mm, selected patch'),
-		tip(folder.add(ui, 'edgeAlong', -50, 50, 0.1).name('edge number shift').onFinishChange(set('edgeAlong')), 'mm along the edge, selected patch'),
-		tip(folder.add(ui, 'edgeAway', -20, 20, 0.1).name('edge number gap').onFinishChange(set('edgeAway')), 'mm from the edge, selected patch'),
-		tip(folder.add(ui, 'patchSize', 0.5, 60, 0.1).name('patch number size').onFinishChange(set('patchSize')), 'mm, selected patch'),
-		tip(folder.add(ui, 'anchor', LABEL_ANCHORS).name('patch number at').onChange(set('anchor')), 'center: on the root face; otherwise outside a corner of the patch'),
-		tip(folder.add(ui, 'dx', -200, 200, 0.5).name('patch number x').onChange(set('dx')), 'mm to the right'),
-		tip(folder.add(ui, 'dy', -200, 200, 0.5).name('patch number y').onChange(set('dy')), 'mm upwards'),
-		button(folder, 'Apply to all patches', () => app.copyLabelsToAll()),
-		button(folder, 'Reset to defaults', () => app.resetPatchLabels(), 'All numbers of the selected patch'),
+	// ----- numbers of the edges of the selected patch, all or one of them (effective values) -----
+	const edgeFolder = folder.addFolder('Edge numbers');
+	const edges = { edge: '', size: 3, along: 0, away: 0 };
+	const edge = dropdown(edgeFolder, edges, 'edge', 'edge', key => app.selectEdge(key || null),
+		'Edge number to change: every one of the selected patch, or a single one (Alt+click its edge in the 2D view)');
+	const setEdges = key => value => app.setEdgeLabel(edges.edge || null, key, value);
+	const ofEdges = [
+		tip(edgeFolder.add(edges, 'size', 0.5, 30, 0.1).name('size').onFinishChange(setEdges('size')), 'mm'),
+		tip(edgeFolder.add(edges, 'along', -50, 50, 0.1).name('shift').onFinishChange(setEdges('along')), 'mm along the edge'),
+		tip(edgeFolder.add(edges, 'away', -20, 20, 0.1).name('gap').onFinishChange(setEdges('away')), 'mm from the edge'),
 	];
+	const resetEdge = button(edgeFolder, 'Use patch settings', () => app.resetEdgeLabel(), 'The single edge number follows the others again');
 
-	// ----- one edge number of the selected patch (effective values) -----
-	const edgeFolder = folder.addFolder('Selected edge');
-	const own = { edge: '', size: 3, along: 0, away: 0 };
-	const edge = dropdown(edgeFolder, own, 'edge', 'edge number', key => app.selectEdge(key || null), 'Or Alt+click an edge in the 2D view');
-	const setOwn = key => value => app.setEdgeLabel(key, value);
-	const ofEdge = [
-		tip(edgeFolder.add(own, 'size', 0.5, 30, 0.1).name('size').onFinishChange(setOwn('size')), 'mm'),
-		tip(edgeFolder.add(own, 'along', -50, 50, 0.1).name('shift').onFinishChange(setOwn('along')), 'mm along the edge'),
-		tip(edgeFolder.add(own, 'away', -20, 20, 0.1).name('gap').onFinishChange(setOwn('away')), 'mm from the edge'),
-		button(edgeFolder, 'Use patch settings', () => app.resetEdgeLabel()),
+	// ----- number of the selected patch (effective values) -----
+	const patchFolder = folder.addFolder('Patch number');
+	const number = { patchSize: 5, anchor: 'center', dx: 0, dy: 0 };
+	const setNumber = key => value => app.setPatchLabel(key, value);
+	const ofNumber = [
+		tip(patchFolder.add(number, 'patchSize', 0.5, 60, 0.1).name('size').onFinishChange(setNumber('patchSize')), 'mm'),
+		tip(patchFolder.add(number, 'anchor', LABEL_ANCHORS).name('position').onChange(setNumber('anchor')), 'center: on the root face; otherwise outside a corner of the patch'),
+		tip(patchFolder.add(number, 'dx', -200, 200, 0.5).name('x').onChange(setNumber('dx')), 'mm to the right'),
+		tip(patchFolder.add(number, 'dy', -200, 200, 0.5).name('y').onChange(setNumber('dy')), 'mm upwards'),
+	];
+	edgeFolder.open();
+	patchFolder.open();
+
+	const ofPatch = [
+		button(folder, 'Apply to all patches', () => app.copyLabelsToAll(), 'Settings of the selected patch, except those of single edges'),
+		button(folder, 'Reset to defaults', () => app.resetPatchLabels(), 'All numbers of the selected patch'),
 	];
 
 	return () => {
 		const patch = app.selectedPatch;
-		if (patch) {
-			const l = patch.labels;
-			Object.assign(ui, l, { edgeSize: l.edgeSize ?? state.fontSize, patchSize: l.patchSize ?? state.fontSize * 1.8 });
-		}
 		// numbered cut sides of the patch; an edge cut inside the patch is numbered on both of its sides
 		const cuts = (patch && app.view2D.layouts?.get(patch.id)?.cuts || []).filter(c => c.number).sort((a, b) => a.number - b.number);
 		const twice = c => cuts.filter(o => o.number === c.number).length > 1;
 		const cut = cuts.find(c => edgeKey(c.f, c.e) === state.selectedEdge);
-		own.edge = cut ? state.selectedEdge : '';
-		if (cut) Object.assign(own, edgeLabelSettings(patch, cut, state.fontSize));
-		edge.setOptions({ '(none)': '', ...Object.fromEntries(cuts.map(c => [twice(c) ? `${c.number} (face ${c.f})` : String(c.number), edgeKey(c.f, c.e)])) });
-		[...ofPatch, edge.ctrl].forEach(c => enable(c, !!patch));
-		ofEdge.forEach(c => enable(c, !!cut));
+		edges.edge = cut ? state.selectedEdge : '';
+		if (patch) {
+			Object.assign(edges, edgeLabelSettings(patch, cut, state.fontSize));
+			Object.assign(number, patch.labels, { patchSize: patchLabelSize(patch, state.fontSize) });
+		}
+		edge.setOptions({ '(all)': '', ...Object.fromEntries(cuts.map(c => [twice(c) ? `${c.number} (face ${c.f})` : String(c.number), edgeKey(c.f, c.e)])) });
+		[edge.ctrl, ...ofEdges, ...ofNumber, ...ofPatch].forEach(c => enable(c, !!patch));
+		enable(resetEdge, !!cut && !!patch.edgeLabels[edges.edge]);
 	};
 }
 

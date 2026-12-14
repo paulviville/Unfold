@@ -101,13 +101,13 @@ Click a patch to attach the gizmo; T / R switch between translate and rotate,
 Esc deselects. Shift+click a cut edge shared by two patches to move its flap
 to the other side. Drag to pan, wheel to zoom.
 
-**Labels** — the "Labels" folder (2D view) sets the default size, then, for the selected patch, the size of
-the edge numbers and of the patch number (mm), and where the patch number goes:
-`center` (root face) or outside a corner of the patch (`top-left`, …), plus an
-x / y offset in mm. "Apply to all patches" copies these settings to every patch.
-Edge numbers sit 0.5 mm from their edge by default ("edge number gap").
-Alt+click an edge to set the size and position of its number alone ("Selected
-edge").
+**Labels** — the "Labels" folder (2D view) sets the default size, then the
+numbers of the selected patch. "Edge numbers": size, shift along the edge and
+gap (0.5 mm by default), in mm, for all of them or for the one picked in the
+"edge" list or by Alt+clicking its edge; "Use patch settings" makes that one
+follow the others again. "Patch number": size, position (`center`: root face, or
+outside a corner of the patch: `top-left`, …) and x / y offset in mm.
+"Apply to all patches" copies these settings to every patch.
 They apply to the 2D view, the SVG and the PDF.
 
 **Opening meshes** — `Open mesh / project…` reads `.off` (plain meshes or saved

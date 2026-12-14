@@ -1,5 +1,5 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
-import { unfoldAll, autoArrange, applyTransform, labelSizes, patchLabelPosition, edgeLabelSettings } from './unfold.js';
+import { unfoldAll, autoArrange, applyTransform, patchLabelSize, patchLabelPosition, edgeLabelSettings } from './unfold.js';
 
 /**
  * Builds the printable drawing of the unfolded patches, shared by the SVG and
@@ -35,7 +35,7 @@ export function buildPrintLayout(graph, userOptions) {
 	for (const layout of layouts) {
 		const patch = graph.getPatch(layout.id);
 		const t = patch.transform;
-		const sizes = labelSizes(patch, fontSize);
+		const patchSize = patchLabelSize(patch, fontSize);
 		const pbox = new THREE.Box2(); // this patch only
 		const toPrint = p => {
 			const q = applyTransform(p, t);
@@ -93,13 +93,13 @@ export function buildPrintLayout(graph, userOptions) {
 
 		const number = graph.patchLabel(layout.id);
 		const text = number;
-		const wp = patchLabelPosition(layout, patch, text, sizes.patch, scale);
+		const wp = patchLabelPosition(layout, patch, text, patchSize, scale);
 		const lp = new THREE.Vector2(wp.x * scale, -wp.y * scale);
 		// keep the label inside the page
-		const half = new THREE.Vector2(text.length * 0.3 * sizes.patch, sizes.patch / 2);
+		const half = new THREE.Vector2(text.length * 0.3 * patchSize, patchSize / 2);
 		box.expandByPoint(lp.clone().sub(half)).expandByPoint(lp.clone().add(half));
 		pbox.expandByPoint(lp.clone().sub(half)).expandByPoint(lp.clone().add(half));
-		items.push({ type: 'text', kind: 'patch', text, x: lp.x, y: lp.y, size: sizes.patch, angle: 0 });
+		items.push({ type: 'text', kind: 'patch', text, x: lp.x, y: lp.y, size: patchSize, angle: 0 });
 		patches.push({ number, items, box: pbox });
 	}
 

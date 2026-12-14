@@ -267,13 +267,8 @@ function transformedBox(box, t) {
 	return result;
 }
 
-/// Font sizes of a patch's labels, in mm
-export function labelSizes(patch, fontSize) {
-	return {
-		edge: patch.labels.edgeSize ?? fontSize,
-		patch: patch.labels.patchSize ?? fontSize * 1.8,
-	};
-}
+/// Size of the number of a patch, in mm
+export const patchLabelSize = (patch, fontSize) => patch.labels.patchSize ?? fontSize * 1.8;
 
 /// key of one side of a cut edge (a face and one of its edges) in patch.edgeLabels
 export const edgeKey = (face, edge) => `${face}:${edge}`;
@@ -281,9 +276,10 @@ export const edgeKey = (face, edge) => `${face}:${edge}`;
 /**
  * Effective settings (mm) of the number on one cut side: the per-edge
  * overrides of patch.edgeLabels (null = inherit), else the patch settings.
+ * Without a cut: the patch settings.
  */
 export function edgeLabelSettings(patch, cut, fontSize) {
-	const o = patch.edgeLabels?.[edgeKey(cut.f, cut.e)] ?? {};
+	const o = (cut && patch.edgeLabels?.[edgeKey(cut.f, cut.e)]) ?? {};
 	const l = patch.labels;
 	return {
 		size: o.size ?? l.edgeSize ?? fontSize,
