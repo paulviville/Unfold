@@ -1,5 +1,4 @@
-import { PAGE_W, PAGE_H, MM_PER_PX, MIN_PICTURE, pictureItems } from './booklet.js';
-import { calloutsSvg } from './callouts.js';
+import { MIN_PICTURE, pictureSvg } from './booklet.js';
 import { PRINT_FONT, itemsSvg } from './drawing.js';
 
 /**
@@ -46,6 +45,9 @@ export class ViewBooklet {
 	}
 
 	get visible() { return !this.pane.classList.contains('hidden'); }
+	/// size of a page, mm
+	get pw() { return this.source().booklet.width; }
+	get ph() { return this.source().booklet.height; }
 
 	/// selects pictures (ids), or a page
 	select(ids = [], page = null) {
@@ -83,7 +85,7 @@ export class ViewBooklet {
 		let best = null;
 		for (let cols = 1; cols <= n; ++cols) {
 			const rows = Math.ceil(n / cols);
-			const width = cols * (PAGE_W + PAGE_GAP) + PAGE_GAP, height = rows * (PAGE_H + PAGE_GAP) + PAGE_GAP / 2;
+			const width = cols * (this.pw + PAGE_GAP) + PAGE_GAP, height = rows * (this.ph + PAGE_GAP) + PAGE_GAP / 2;
 			const scale = Math.min(w / width, Math.max(50, h - top - bottom) / height);
 			if (!best || scale > best.scale) best = { cols, width, scale };
 		}
@@ -95,16 +97,16 @@ export class ViewBooklet {
 
 	/// top left corner of a page, mm
 	origin(page) {
-		return [(page % this.cols) * (PAGE_W + PAGE_GAP), Math.floor(page / this.cols) * (PAGE_H + PAGE_GAP)];
+		return [(page % this.cols) * (this.pw + PAGE_GAP), Math.floor(page / this.cols) * (this.ph + PAGE_GAP)];
 	}
 
 	/// page at a point (mm), or null
 	pageAt(x, y) {
-		const col = Math.floor(x / (PAGE_W + PAGE_GAP)), row = Math.floor(y / (PAGE_H + PAGE_GAP));
+		const col = Math.floor(x / (this.pw + PAGE_GAP)), row = Math.floor(y / (this.ph + PAGE_GAP));
 		if (col < 0 || row < 0 || col >= this.cols) return null;
 		const page = row * this.cols + col;
 		const [ox, oy] = this.origin(page);
-		return page < this.source().booklet.pages && x <= ox + PAGE_W && y <= oy + PAGE_H ? page : null;
+		return page < this.source().booklet.pages && x <= ox + this.pw && y <= oy + this.ph ? page : null;
 	}
 
 	/// position of a pointer event, mm
@@ -120,17 +122,18 @@ export class ViewBooklet {
 		const { booklet } = this.source();
 		this.selected = this.selected.filter(id => booklet.getPicture(id));
 		if (this.page >= booklet.pages) this.page = null;
-		if (!this.cols || (this.framed && this.drawnPages !== booklet.pages)) {
-			this.drawnPages = booklet.pages;
+		const drawn = `${booklet.pages} ${booklet.width} ${booklet.height}`;
+		if (!this.cols || (this.framed && this.drawn !== drawn)) {
+			this.drawn = drawn;
 			return this.frame();
 		}
 		const m = booklet.margin;
 		const pages = [], texts = [];
 		for (let i = 0; i < booklet.pages; ++i) {
 			const at = `transform="translate(${this.origin(i).join(' ')})"`;
-			pages.push(`<g ${at}><rect class="page" width="${PAGE_W}" height="${PAGE_H}"/>` +
-				`<rect class="margin" x="${m}" y="${m}" width="${PAGE_W - 2 * m}" height="${PAGE_H - 2 * m}"/>` +
-				`<text class="name" x="${PAGE_W / 2}" y="${PAGE_H + 9}">${booklet.pageName(i)}</text></g>`);
+			pages.push(`<g ${at}><rect class="page" width="${this.pw}" height="${this.ph}"/>` +
+				`<rect class="margin" x="${m}" y="${m}" width="${this.pw - 2 * m}" height="${this.ph - 2 * m}"/>` +
+				`<text class="name" x="${this.pw / 2}" y="${this.ph + 9}">${booklet.pageName(i)}</text></g>`);
 			texts.push(`<g ${at}>${itemsSvg(booklet.pageItems(i))}</g>`);
 		}
 		this.sheets.innerHTML = pages.join('') +
@@ -143,14 +146,7 @@ export class ViewBooklet {
 	pictureMarkup(p) {
 		let cached = this.cache.get(p.id);
 		if (!cached || cached.w !== p.w || cached.h !== p.h) {
-			const { faces, clip, labels } = pictureItems(this.source().graph, p, p.w / MM_PER_PX, p.h / MM_PER_PX);
-			const drawing = itemsSvg(faces);
-			cached = {
-				w: p.w, h: p.h,
-				markup: `<rect class="box" width="${p.w}" height="${p.h}"/><g transform="scale(${MM_PER_PX})">` +
-					(clip ? `<svg x="${clip[0]}" y="${clip[1]}" width="${clip[2]}" height="${clip[3]}" viewBox="${clip.join(' ')}">${drawing}</svg>` : drawing) +
-					calloutsSvg(labels, PRINT_FONT) + '</g>',
-			};
+			cached = { w: p.w, h: p.h, markup: `<rect class="box" width="${p.w}" height="${p.h}"/>` + pictureSvg(this.source().graph, p) };
 			this.cache.set(p.id, cached);
 		}
 		return cached.markup;
@@ -180,7 +176,7 @@ export class ViewBooklet {
 		};
 		const markup = r => `<rect class="${r.cls}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
 		const out = booklet.pictures.filter(p => booklet.inMargin(p)).map(p => markup(rect(p.page, p, 'crossing')));
-		if (this.page !== null) out.push(markup(rect(this.page, { x: 0, y: 0, w: PAGE_W, h: PAGE_H }, 'selected')));
+		if (this.page !== null) out.push(markup(rect(this.page, { x: 0, y: 0, w: this.pw, h: this.ph }, 'selected')));
 		const selected = booklet.pictures.filter(p => this.selected.includes(p.id));
 		for (const p of selected) {
 			const r = rect(p.page, p, booklet.inMargin(p) ? 'selected crossing' : 'selected');
@@ -313,12 +309,12 @@ export class ViewBooklet {
 	resizePicture(p, start, corner, dx, dy) {
 		const [i, j] = CORNERS[corner];
 		const right = start.x + start.w, bottom = start.y + start.h;
-		if (i) p.w = clamp(start.w + dx, MIN_PICTURE, PAGE_W - start.x);
+		if (i) p.w = clamp(start.w + dx, MIN_PICTURE, this.pw - start.x);
 		else {
 			p.x = clamp(start.x + dx, 0, right - MIN_PICTURE);
 			p.w = right - p.x;
 		}
-		if (j) p.h = clamp(start.h + dy, MIN_PICTURE, PAGE_H - start.y);
+		if (j) p.h = clamp(start.h + dy, MIN_PICTURE, this.ph - start.y);
 		else {
 			p.y = clamp(start.y + dy, 0, bottom - MIN_PICTURE);
 			p.h = bottom - p.y;

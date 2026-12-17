@@ -1,7 +1,7 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { patchStates, projectFaces, faceItems, drawingBox } from './viewSvg3d.js';
-import { patchCallouts, calloutItems, calloutsColumn } from './callouts.js';
-import { PRINT_FONT, textWidth } from './drawing.js';
+import { patchCallouts, calloutItems, calloutsColumn, calloutsSvg } from './callouts.js';
+import { PRINT_FONT, textWidth, itemsSvg } from './drawing.js';
 import { GUIDES, guideItems } from './guides.js';
 import { logoItems } from './logo.js';
 
@@ -44,6 +44,9 @@ export class Booklet {
 	}
 
 	get title() { return this.ownTitle ?? this.defaultTitle; }
+	/// size of a page, mm
+	get width() { return PAGE_W; }
+	get height() { return PAGE_H; }
 	getPicture(id) { return this.pictures.find(p => p.id === id); }
 	onPage(page) { return this.pictures.filter(p => p.page === page); }
 	pageName(page) { return page === 0 ? 'cover' : page === this.pages - 1 ? 'back cover' : String(page); }
@@ -62,7 +65,7 @@ export class Booklet {
 		const m = this.margin;
 		const top = page === 0 && this.title ? m + TITLE_SIZE * 1.5 : m;
 		const bottom = page === this.pages - 1 ? m + LOGO_SIZE + GAP : m;
-		return { x: m, y: top, w: PAGE_W - 2 * m, h: PAGE_H - top - bottom };
+		return { x: m, y: top, w: this.width - 2 * m, h: this.height - top - bottom };
 	}
 
 	/// boxes sharing the area of a page between n pictures: in one column up to 3, else in two
@@ -140,10 +143,10 @@ export class Booklet {
 
 	/// brings a box back into its page
 	keepInside(p) {
-		p.w = clamp(p.w, MIN_PICTURE, PAGE_W);
-		p.h = clamp(p.h, MIN_PICTURE, PAGE_H);
-		p.x = clamp(p.x, 0, PAGE_W - p.w);
-		p.y = clamp(p.y, 0, PAGE_H - p.h);
+		p.w = clamp(p.w, MIN_PICTURE, this.width);
+		p.h = clamp(p.h, MIN_PICTURE, this.height);
+		p.x = clamp(p.x, 0, this.width - p.w);
+		p.y = clamp(p.y, 0, this.height - p.h);
 	}
 
 	/// brings boxes back into their pages, those of a page together
@@ -156,8 +159,8 @@ export class Booklet {
 				const d = clamp(min, 0, length - (max - min)) - min;
 				list.forEach(p => { p[pos] += d; });
 			};
-			shift('x', 'w', PAGE_W);
-			shift('y', 'h', PAGE_H);
+			shift('x', 'w', this.width);
+			shift('y', 'h', this.height);
 			list.forEach(p => this.keepInside(p));
 		}
 	}
@@ -165,20 +168,23 @@ export class Booklet {
 	/// true when a picture is partly in the margin, that some printers leave blank
 	inMargin({ x, y, w, h }) {
 		const m = this.margin - 0.01;
-		return x < m || y < m || x + w > PAGE_W - m || y + h > PAGE_H - m;
+		return x < m || y < m || x + w > this.width - m || y + h > this.height - m;
 	}
 
 	/// title, number or logo of a page, as drawing items (mm, PRINT_FONT)
 	pageItems(page) {
-		const centered = (text, size, y, bold, fill) => {
-			const w = textWidth(text, 100, PRINT_FONT, bold) / 100;
-			size = Math.min(size, (PAGE_W - 2 * this.margin) / (w || 1));
-			return [{ type: 'text', x: (PAGE_W - w * size) / 2, y, size, text, bold, fill }];
-		};
+		const centered = (...args) => [this.centeredText(...args)];
 		if (page === 0) return this.title ? centered(this.title, TITLE_SIZE, this.margin + TITLE_SIZE * 0.8, true, '#111') : [];
-		if (page === this.pages - 1) return logoItems((PAGE_W - LOGO_SIZE) / 2, PAGE_H - this.margin - LOGO_SIZE, LOGO_SIZE);
+		if (page === this.pages - 1) return logoItems((this.width - LOGO_SIZE) / 2, this.height - this.margin - LOGO_SIZE, LOGO_SIZE);
 		if (!this.numbers) return [];
-		return centered(String(page), NUMBER_SIZE, PAGE_H - Math.max(4, this.margin / 2 - NUMBER_SIZE * 0.35), false, '#555');
+		return centered(String(page), NUMBER_SIZE, this.height - Math.max(4, this.margin / 2 - NUMBER_SIZE * 0.35), false, '#555');
+	}
+
+	/// a line of text centered on the page, at most as wide as the space between the margins
+	centeredText(text, size, y, bold, fill) {
+		const w = textWidth(text, 100, PRINT_FONT, bold) / 100;
+		size = Math.min(size, (this.width - 2 * this.margin) / (w || 1));
+		return { type: 'text', x: (this.width - w * size) / 2, y, size, text, bold, fill };
 	}
 
 	/// pages of each printed side, left then right: the outermost sheet first, its front then its back
@@ -247,4 +253,13 @@ export function pictureItems(graph, { view, guide }, w, h) {
 		clip: area.some((v, i) => v !== box[i]) ? [cx0, cy0, cx1 - cx0, cy1 - cy0] : null,
 		labels: calloutItems(labels, x0, h, options),
 	};
+}
+
+/// SVG markup of a picture, in mm from its top left corner
+export function pictureSvg(graph, p) {
+	const { faces, clip, labels } = pictureItems(graph, p, p.w / MM_PER_PX, p.h / MM_PER_PX);
+	const drawing = itemsSvg(faces);
+	return `<g transform="scale(${MM_PER_PX})">` +
+		(clip ? `<svg x="${clip[0]}" y="${clip[1]}" width="${clip[2]}" height="${clip[3]}" viewBox="${clip.join(' ')}">${drawing}</svg>` : drawing) +
+		calloutsSvg(labels, PRINT_FONT) + '</g>';
 }

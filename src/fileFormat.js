@@ -4,6 +4,7 @@ import { CALLOUT_MODES } from './callouts.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { Booklet, FLIP_MODES, MAX_PAGES } from './booklet.js';
 import { GUIDES } from './guides.js';
+import { Cover, COVER_FORMATS } from './cover.js';
 import { SIDES } from './unfold.js';
 
 /**
@@ -33,6 +34,8 @@ import { SIDES } from './unfold.js';
  *   # pages <paper> <portrait|landscape> <margin mm>  (page grid used by the PDF export)
  *   # booklet {pages, margin, numbers, flip, ownTitle}   (JSON, see booklet.js)
  *   # picture {page, x, y, w, h, view}     (JSON, one line per picture of the booklet, the last ones in front; guide: its name, instead of view)
+ *   # cover {format, orientation, margin, ownTitle}   (JSON, cover page, see cover.js)
+ *   # coverpicture {x, y, w, h, view}      (JSON, one line per picture of the cover page)
  *
  * Faces are indexed by their order in the file, edges by order of first
  * appearance when walking the faces in order. The optional x y angle give
@@ -41,7 +44,7 @@ import { SIDES } from './unfold.js';
 
 export const FORMAT_TAG = '# UNFOLD 1';
 
-export function saveProject(graph, settings, booklet = null) {
+export function saveProject(graph, settings, booklet = null, cover = null) {
 	const mesh = graph.mesh;
 	let str = mesh.toOff();
 	str += FORMAT_TAG + '\n';
@@ -97,27 +100,66 @@ export function saveProject(graph, settings, booklet = null) {
 	if (settings?.pageFormat)
 		str += `# pages ${settings.pageFormat} ${settings.pageOrientation} ${settings.pageMargin}\n`;
 	if (booklet) str += saveBooklet(booklet, graph);
+	if (cover) str += saveCover(cover, graph);
 	return str;
+}
+
+const json = o => JSON.stringify(o, (key, v) => (typeof v === 'number' ? Number(v.toPrecision(8)) : v));
+
+/// a saved view, without the patches and groups deleted since: their ids may be used again once the project is loaded
+function savedView(view, graph) {
+	const known = list => id => list.some(o => o.id === id);
+	const patch = known(graph.patches), group = known(graph.groups);
+	const ids = { explodedGroups: view.explodedGroups.filter(group) };
+	for (const key of ['shown', 'hidden', 'exploded', 'highlighted', 'unlabelled']) ids[key] = (view[key] ?? []).filter(patch);
+	return { ...view, ...ids };
+}
+
+function saveCover(cover, graph) {
+	const { format, orientation, margin, ownTitle } = cover;
+	return `# cover ${json({ format, orientation, margin, ownTitle })}\n` +
+		cover.pictures.map(({ x, y, w, h, view }) => `# coverpicture ${json({ x, y, w, h, view: savedView(view, graph) })}\n`).join('');
 }
 
 function saveBooklet(booklet, graph) {
 	const { pages, margin, numbers, flip, ownTitle } = booklet;
-	const json = o => JSON.stringify(o, (key, v) => (typeof v === 'number' ? Number(v.toPrecision(8)) : v));
-	// patches deleted since a view was saved: their ids may be used again once the project is loaded
-	const known = list => id => list.some(o => o.id === id);
-	const patch = known(graph.patches), group = known(graph.groups);
-	return `# booklet ${json({ pages, margin, numbers, flip, ownTitle })}\n` + booklet.pictures.map(({ page, x, y, w, h, view, guide }) => {
-		if (guide) return `# picture ${json({ page, x, y, w, h, guide })}\n`;
-		const ids = { explodedGroups: view.explodedGroups.filter(group) };
-		for (const key of ['shown', 'hidden', 'exploded', 'highlighted', 'unlabelled']) ids[key] = (view[key] ?? []).filter(patch);
-		return `# picture ${json({ page, x, y, w, h, view: { ...view, ...ids } })}\n`;
-	}).join('');
+	return `# booklet ${json({ pages, margin, numbers, flip, ownTitle })}\n` + booklet.pictures.map(({ page, x, y, w, h, view, guide }) =>
+		guide ? `# picture ${json({ page, x, y, w, h, guide })}\n` : `# picture ${json({ page, x, y, w, h, view: savedView(view, graph) })}\n`).join('');
+}
+
+const parse = line => { try { return JSON.parse(line.slice(line.indexOf('{'))); } catch { return null; } };
+const numbers = list => Array.isArray(list) && list.every(Number.isFinite);
+
+/// a saved view of the 3D (SVG) view, as written by recordView
+const validView = v => v && numbers(v.camera) && v.camera.length === 7 && numbers([v.distance, v.width, v.height, v.explode, v.groupExplode, v.labelSize]) &&
+	v.width > 0 && v.height > 0 && v.labelSize > 0 && [v.shown, v.hidden, v.exploded, v.explodedGroups, v.highlighted ?? [], v.unlabelled ?? []].every(numbers) &&
+	SVG3D_SHADING.includes(v.shading) && SVG3D_EDGES.includes(v.edges) && Object.values(CALLOUT_MODES).includes(v.labels);
+
+/// Cover page read from its lines (null: none); invalid pictures are left out
+function loadCover(settings, pictures, warnings) {
+	if (!settings && !pictures.length) return null;
+	const cover = new Cover();
+	const s = settings && parse(settings);
+	if (settings && !s) warnings.push(`invalid cover: ${settings}`);
+	if (s) {
+		if (COVER_FORMATS[s.format]) cover.format = s.format;
+		if (['portrait', 'landscape'].includes(s.orientation)) cover.orientation = s.orientation;
+		if (s.margin >= 0 && s.margin <= 30) cover.margin = Number(s.margin);
+		if (typeof s.ownTitle === 'string') cover.ownTitle = s.ownTitle;
+	}
+	for (const line of pictures) {
+		const p = parse(line);
+		if (!p || !numbers([p.x, p.y, p.w, p.h]) || !validView(p.view)) { warnings.push(`invalid cover picture: ${line.slice(0, 80)}`); continue; }
+		const picture = { id: cover.nextId++, view: p.view, page: 0, x: p.x, y: p.y, w: p.w, h: p.h };
+		cover.keepInside(picture);
+		cover.pictures.push(picture);
+	}
+	return cover;
 }
 
 /// Booklet read from its lines; invalid pictures are left out
 function loadBooklet(settings, pictures, warnings) {
 	const booklet = new Booklet();
-	const parse = line => { try { return JSON.parse(line.slice(line.indexOf('{'))); } catch { return null; } };
 	const s = settings && parse(settings);
 	if (settings && !s) warnings.push(`invalid booklet: ${settings}`);
 	if (s) {
@@ -127,14 +169,10 @@ function loadBooklet(settings, pictures, warnings) {
 		if (typeof s.ownTitle === 'string') booklet.ownTitle = s.ownTitle;
 		booklet.numbers = s.numbers !== false;
 	}
-	const numbers = list => Array.isArray(list) && list.every(Number.isFinite);
 	for (const line of pictures) {
-		const p = parse(line), v = p?.view, guide = p?.guide;
+		const p = parse(line), guide = p?.guide;
 		const placed = p && Number.isInteger(p.page) && p.page >= 0 && p.page < booklet.pages && numbers([p.x, p.y, p.w, p.h]);
-		const valid = placed && guide ? GUIDES.includes(guide) && !booklet.pictures.some(q => q.guide === guide) : placed && v &&
-			numbers(v.camera) && v.camera.length === 7 && numbers([v.distance, v.width, v.height, v.explode, v.groupExplode, v.labelSize]) &&
-			v.width > 0 && v.height > 0 && v.labelSize > 0 && [v.shown, v.hidden, v.exploded, v.explodedGroups, v.highlighted ?? [], v.unlabelled ?? []].every(numbers) &&
-			SVG3D_SHADING.includes(v.shading) && SVG3D_EDGES.includes(v.edges) && Object.values(CALLOUT_MODES).includes(v.labels);
+		const valid = placed && guide ? GUIDES.includes(guide) && !booklet.pictures.some(q => q.guide === guide) : placed && validView(p.view);
 		if (!valid) { warnings.push(`invalid picture: ${line.slice(0, 80)}`); continue; }
 		const picture = { id: booklet.nextId++, ...(guide ? { guide } : { view: v }), page: p.page, x: p.x, y: p.y, w: p.w, h: p.h };
 		booklet.keepInside(picture);
@@ -163,6 +201,8 @@ export function loadProject(source) {
 	const unlabelledGroups = [];
 	let bookletLine = null;
 	const pictureLines = [];
+	let coverLine = null;
+	const coverPictureLines = [];
 	for (const line of comments) {
 		const parts = line.replace(/^#\s*/, '').split(/\s+/);
 		switch (parts[0]) {
@@ -239,6 +279,12 @@ export function loadProject(source) {
 			case 'picture':
 				pictureLines.push(line);
 				break;
+			case 'cover':
+				coverLine = line;
+				break;
+			case 'coverpicture':
+				coverPictureLines.push(line);
+				break;
 			case 'view3d': {
 				const [x, y, z] = parts.slice(1).map(parseFloat);
 				if ([x, y, z].every(Number.isFinite)) rotation = { x, y, z };
@@ -311,6 +357,7 @@ export function loadProject(source) {
 	}
 
 	const booklet = loadBooklet(bookletLine, pictureLines, warnings);
+	const cover = loadCover(coverLine, coverPictureLines, warnings);
 	if (warnings.length) console.warn(warnings);
-	return { mesh, graph, warnings, settings, rotation, pages, svg3d, booklet };
+	return { mesh, graph, warnings, settings, rotation, pages, svg3d, booklet, cover };
 }

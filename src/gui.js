@@ -6,6 +6,7 @@ import { SIDES, edgeKey, edgeLabelSettings, patchLabelSize } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { CALLOUT_MODES } from './callouts.js';
 import { FLIP_MODES, MAX_PAGES } from './booklet.js';
+import { COVER_FORMATS } from './cover.js';
 import { escapeXml } from './drawing.js';
 
 /**
@@ -29,6 +30,7 @@ export function createGui(app) {
 		{ build: printFolder, title: 'Layout & print', open: true, shown: () => app.show2D },
 		{ build: svgFolder, title: '3D (SVG)', open: true, shown: () => app.showSvg },
 		{ build: bookletFolder, title: 'Booklet', open: true, shown: () => app.showBooklet },
+		{ build: coverFolder, title: 'Cover page', open: true, shown: () => app.showCover },
 	].map(({ build, title, open, shown }) => {
 		const folder = gui.addFolder(title);
 		const refresh = build(folder, app);
@@ -239,6 +241,7 @@ function svgFolder(folder, app) {
 	const state = app.state;
 	const redraw = () => app.updateSvg();
 	button(folder, 'Save 3D SVG', () => app.savePicture(), 'Adds this view to the booklet: on its selected page, or on the first empty one');
+	button(folder, 'Send to cover page', () => app.sendToCover(), 'Adds this view to the cover page, between the title and the logo');
 	folder.add(state, 'svgShading', SVG3D_SHADING).name('shading').onChange(redraw);
 	folder.add(state, 'svgEdges', SVG3D_EDGES).name('edges').onChange(redraw);
 	tip(folder.add(state, 'svgGroupExplode', 0, 2, 0.01).name('group distance').onChange(redraw), 'Offset of the exploded groups, as a fraction of the mesh size');
@@ -277,6 +280,35 @@ function bookletFolder(folder, app) {
 		enable(show, selected.length === 1 && views.length === 1);
 		enable(remove, views.length > 0);
 		enable(arrange, selected.length > 0 || app.viewBooklet.page !== null);
+	};
+}
+
+function coverFolder(folder, app) {
+	// the cover page is replaced when a project is loaded
+	const setting = (key, field = key) => ({ get: () => app.cover[key], set: value => app.setCover(field, value), enumerable: true });
+	const ui = Object.defineProperties({}, {
+		title: setting('title', 'ownTitle'), format: setting('format'), orientation: setting('orientation'), margin: setting('margin'),
+	});
+	tip(folder.add(ui, 'title').name('title'), 'At the top; empty: the name of the project');
+	folder.add(ui, 'format', Object.keys(COVER_FORMATS)).name('paper');
+	folder.add(ui, 'orientation', ['portrait', 'landscape']).name('orientation');
+	tip(folder.add(ui, 'margin', 0, 30, 1).name('margin'), 'mm; pictures going over it are outlined in red');
+	button(folder, 'Export cover PDF', () => app.exportCover(true), 'One page at the paper size, to print at 100 %');
+	button(folder, 'Export cover SVG', () => app.exportCover(false), 'In millimetres');
+
+	const picture = { labelSize: 15 };
+	const labelSize = tip(folder.add(picture, 'labelSize', 6, 40, 1).name('number size').onChange(size => app.setPictureLabelSize(size)), 'px (1/96 inch), selected pictures');
+	const show = button(folder, 'Show picture in 3D (SVG)', () => app.restorePicture(), 'Goes back to the view of the selected picture');
+	const remove = button(folder, 'Delete pictures', () => app.deletePictures(), 'The selected ones (Delete key)');
+	const arrange = button(folder, 'Arrange page', () => app.arrangePage(), 'Shares the page evenly between its pictures');
+
+	return () => {
+		const selected = app.selectedPictures;
+		if (selected.length) picture.labelSize = selected[0].view.labelSize;
+		enable(labelSize, selected.length > 0);
+		enable(show, selected.length === 1);
+		enable(remove, selected.length > 0);
+		enable(arrange, app.cover.pictures.length > 0);
 	};
 }
 

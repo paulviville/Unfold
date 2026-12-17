@@ -12,6 +12,8 @@ const HINTS = {
 	svg: 'Click a patch to explode or attach it',
 	booklet: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
 	svgBooklet: 'Save 3D SVG adds the view to the selected page, or to the first empty one',
+	cover: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
+	svgCover: 'Send to cover page adds the view to the cover page',
 };
 
 const SHORTCUTS = {
@@ -55,6 +57,11 @@ const SHORTCUTS = {
 		['click a page', 'select it: new pictures go there'],
 		['Esc', 'deselect'],
 		['drag the background', 'pan'],
+	],
+	'Cover page': [
+		['drag a picture, a corner', 'move it, resize it'],
+		['Delete', 'delete the selected pictures'],
+		['Esc', 'deselect'],
 	],
 };
 
