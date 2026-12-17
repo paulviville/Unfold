@@ -174,7 +174,7 @@ function loadBooklet(settings, pictures, warnings) {
 		const placed = p && Number.isInteger(p.page) && p.page >= 0 && p.page < booklet.pages && numbers([p.x, p.y, p.w, p.h]);
 		const valid = placed && guide ? GUIDES.includes(guide) && !booklet.pictures.some(q => q.guide === guide) : placed && validView(p.view);
 		if (!valid) { warnings.push(`invalid picture: ${line.slice(0, 80)}`); continue; }
-		const picture = { id: booklet.nextId++, ...(guide ? { guide } : { view: v }), page: p.page, x: p.x, y: p.y, w: p.w, h: p.h };
+		const picture = { id: booklet.nextId++, ...(guide ? { guide } : { view: p.view }), page: p.page, x: p.x, y: p.y, w: p.w, h: p.h };
 		booklet.keepInside(picture);
 		booklet.pictures.push(picture);
 	}
