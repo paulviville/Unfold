@@ -17,31 +17,37 @@ Open `index.html` through any static server (ES modules don't load from
 | Delete | D | removes the face and all of its children (a root removes the whole patch) | on a skeleton hinge: removes the child side |
 | Select | S | selects the face's patch | |
 
-The sidebar shows the folders useful in the current view; hover a control for
-its unit or shortcut. The line at the bottom explains the current mode, and
-**?** lists all the shortcuts. H hides the sidebar.
+**Interface** — the top bar has the files (`Open…`, `Save`, the `Export` menu with
+every export, the example meshes), the view tabs and `Frame` (F), which centers the
+views on their content. The sidebar shows the sections of the views on screen; hover a
+control for its unit or shortcut. Sections fold with a click on their title, and stay
+as left. The line at the bottom explains the current mode, and **?** lists all the
+shortcuts. `Sidebar` (H) hides the sidebar.
 
-The selected patch's color can be changed in the **Patches & groups** folder.
+The **Patch** section shows the selected patch: its group, its colour on screen
+(or, in the colouring view, its printed colour), and deletes it.
 
 **Groups** — patches are gathered in groups named A, B, C… (by their order) unless
-renamed with "group name" (empty: back to the letter), and
+renamed with "Name" in the **Groups** section (empty: back to the letter), and
 each patch is named after its group and its rank in it: `A1`, `A2`, `B1`, `Wing 1`… (in
-the 2D view, the SVG and the PDF). New patches go to the "selected group", which follows the
+the 2D view, the SVG and the PDF). New patches go to the "active" group, which follows the
 selected patch. Hold **G** and click a patch (3D, 2D or 3D (SVG) view) to move
-it to the selected group, at its end. "patch's group" moves the
+it to the active group, at its end. "Group" in the **Patch** section moves the
 selected patch too; `New group` creates a group and moves the selected patch
-into it; `Delete selected group` moves its patches to the previous group.
+into it; `Delete group` moves the patches of the active group to the previous group.
 A project with no groups puts all its patches in group A.
 
-**Views** — the tabs at the top (or the Tab key, which cycles) show the 3D view,
-the 3D colouring view, the 2D view, both side by side, the 3D (SVG) view, the booklet, or these last two
-side by side. Side by side, edits made in 3D show up in 2D immediately. `Frame all` centers the visible views.
+**Views** — the tabs at the top (or Tab / Shift+Tab, which cycle) show the 3D view,
+the colouring view, the 2D view, the 3D (SVG) view, the booklet or the cover page.
+The button after the tabs (V) shows the current view side by side with its companion:
+3D with 2D, the 3D (SVG) view with the booklet or the cover page (the last one shown).
+Side by side, edits made in 3D show up in 2D immediately.
 
 **3D colouring view** — sets the colour printed on each patch (white by default).
 The skeleton is hidden and the patch outlines are drawn in black. Click a patch to
-select it (Ctrl+click for several) and set its colour in the "Colouring" folder;
+select it (Ctrl+click for several) and set its colour ("Printed", **Patch** section);
 hold **G** and click a patch to give it the colour of the selected patch.
-`Apply to all patches` gives the selected colour to every patch.
+`Apply to all` gives the selected colour to every patch.
 
 **3D (SVG) view** — the patches drawn as a vector image (flat shading, in the
 patch colors, in grey or in their printed colours — `colouring`, also in `whole mesh`), starting from the 3D view's viewpoint (`Use 3D
@@ -55,7 +61,7 @@ normal). To explode, the "all groups" row
 acts on the groups, `explode all` / `attach all` on the patches. Click a patch
 to explode / attach it, Shift+click for its
 group; Ctrl+click hides the patch, Ctrl+Shift+click its group. The
-"3D (SVG)" folder sets the shading, the edges drawn (patch outlines, all
+"3D (SVG) view" section sets the shading, the edges drawn (patch outlines, all
 edges or none), whether the faces in no patch are shown (light grey), the explode distances
 (fractions of the mesh size). `whole mesh` draws the complete
 assembled mesh, whatever is hidden or exploded, with every edge in thick black.
@@ -64,11 +70,11 @@ with a line to its patch: `A 17/23` is patch 17 of the 23 of group A. Attached
 patches that touch and have consecutive numbers share one (`A 1/23 - 8/23`),
 and a group with no exploded patch only has its name (`A`),
 unless `patch numbers` is set to "every patch"; patches that cannot be seen from
-the viewpoint get none. `File → Export 3D SVG` saves the image as it is
+the viewpoint get none. `Export → 3D (SVG) view → SVG image` saves the image as it is
 shown.
 
 **Booklet** — assembly instructions made of 3D (SVG) pictures, on A5 pages printed
-on both sides of A4 sheets. `Save 3D SVG` ("3D (SVG)" folder) adds the current
+on both sides of A4 sheets. `Add to booklet` ("3D (SVG) view" section) adds the current
 view to the selected page (click a page to select it), or to the first empty page
 between the covers. The pictures of a page share it evenly until one is placed by
 hand; `Arrange page` does it again. Drag a picture to move it, on its page or to
@@ -76,23 +82,24 @@ another one, and its corners to resize it. Ctrl+click (or Shift+click) selects s
 pictures, as does Shift+drag on the background: they move and are deleted together. The drawing is fitted in its box, while
 its lines and numbers keep their size. Pictures over the margin are outlined in
 red. Drag the background to pan, wheel to zoom; Delete removes the selected
-pictures, and `Show picture in 3D (SVG)` goes back to its view.
+pictures, and `Show in 3D (SVG)` ("Pictures" section) goes back to its view.
 A picture records the viewpoint, the shown and exploded patches and the settings
-of the "3D (SVG)" folder, not the drawing: colors and patch numbers follow later
+of the "3D (SVG) view" section, not the drawing: colors and patch numbers follow later
 changes. Patches created afterwards look like faces in no patch, except in "whole
 mesh" pictures.
 Page 1 starts with three pictures without text, on cutting, folding and gluing: they can be
 moved and resized like the others, but not deleted.
-The "Booklet" folder sets the title on the cover (the project's name by default),
+The "Booklet" section sets the title on the cover (the project's name by default),
 the number of pages (a multiple of 4), the margin and the page numbers.
 The logo is printed at the bottom of the back cover, in a 4 cm square.
-`Export PDF to read on screen` has the pages in order, one per PDF page.
-`Export PDF to print` puts them in printing order: print at 100 %, on both
-sides, flipped on the edge chosen in "print flipped on", then stack the sheets and
+`Export → Booklet → PDF to read on screen` has the pages in order, one per PDF page.
+`PDF to print` puts them in printing order: print at 100 %, on both
+sides, flipped on the edge chosen in "Flipped on", then stack the sheets and
 fold them in the middle.
 
 **3D object** — hold **Space** to show the rotation gizmo and drag its rings
-(or tick "rotation gizmo" to keep it visible). Hold **Shift** while clicking
+(or turn "Gizmo" on, "Object rotation" section, to keep it visible; the
+section also takes the angles in degrees). Hold **Shift** while clicking
 to delete skeleton nodes whatever the edit mode (the highlight turns red). The rotation is saved with the project
 and only affects the display (the unfolding doesn't depend on it). Dragging
 empty space still turns the camera.
@@ -103,21 +110,21 @@ top-left corner shows the object's X / Y / Z axes (red / green / blue, the
 negative ends as circles); click an axis end to look at the object along it.
 
 **2D view** — the unfolded patches, filled as printed: with their colours from the
-3D colouring view (`fill faces`: `colouring`, also when they go on the back), or white.
+3D colouring view ("Faces": `colouring`, also when they go on the back), or white.
 Click a patch to attach the gizmo; T / R switch between translate and rotate,
 Esc deselects. Shift+click a cut edge shared by two patches to move its flap
 to the other side. Drag to pan, wheel to zoom.
 
-**Labels** — the "Labels" folder (2D view) sets the default size, then the
+**Labels** — the "Numbers" section (2D view) sets the default size, then the
 numbers of the selected patch. "Edge numbers": size, shift along the edge and
 gap (0.5 mm by default), in mm, for all of them or for the one picked in the
-"edge" list or by Alt+clicking its edge; "Use patch settings" makes that one
+"Edge" list or by Alt+clicking its edge; "Use patch settings" makes that one
 follow the others again. "Patch number": size, position (`center`: root face, or
 outside a corner of the patch: `top-left`, …) and x / y offset in mm.
 "Apply to all patches" copies these settings to every patch.
 They apply to the 2D view, the SVG and the PDF.
 
-**Opening meshes** — `Open mesh / project…` reads `.off` (plain meshes or saved
+**Opening meshes** — `Open…` reads `.off` (plain meshes or saved
 projects), `.obj`, `.ply` (ascii and binary) and `.stl` (ascii and binary;
 duplicate corners are merged). Edges shared by more than two faces
 (e.g. internal caps) and edges between faces of opposite winding are left
@@ -127,25 +134,26 @@ the paper.
 
 **SVG / PDF export** — units are millimetres (`scale` = mm per mesh unit).
 The PDF is vector and printed at 1:1.
-`seen from` ("Layout & print" folder) sets the side of the patches that is drawn,
+`Seen from` ("Printing" section) sets the side of the patches that is drawn,
 in the 2D view, the SVG and the PDF: `outside`, or `inside` to hide the printed
 lines and numbers once assembled. The whole drawing is then mirrored (the
 numbers stay readable), and mountain and valley folds are swapped.
-`fill faces`: `colouring` fills the faces with the colours of the 3D colouring
+"Faces": `colouring` fills the faces with the colours of the 3D colouring
 view, `white` leaves them white. Seen from the `outside`, the colours are printed
 with the lines. Seen from the `inside`, they go on the back of the sheets: the PDF
 has each page followed by its back (the colours only, mirrored), to print on both
-sides flipped on the edge chosen in `print flipped on` (long edge by default); the
+sides flipped on the edge chosen in "Flipped on" (long edge by default); the
 SVG export gives a second file, `-back.svg`. As printing on both sides is not
-exact, the colours on the back go `back expansion` mm (2 by default, up to 10) over their faces.
+exact, the colours on the back go "Expansion" mm (2 by default, up to 10) over their faces.
 
-**Layout & print** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
+**Paper and arranging** — the "Paper" section chooses a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
 `fit` for a single page the size of the drawing), its orientation and margin.
 The 2D view then shows the page grid: used sheets in white with their page
 number, the printable areas as dashed lines. Patches crossing a page border
-are outlined in red (live while dragging). `Arrange on pages` packs all
+are outlined in red (live while dragging). `On pages` ("Arrange" section) packs all
 patches onto pages (turning a patch by 90° if that makes it fit) and reports
-patches bigger than a page. The PDF has one page per used sheet of that grid,
+patches bigger than a page; `In rows` ignores the pages. The "Size" section sets the
+scale, or the size of the mesh along an axis, and the height of the flaps. The PDF has one page per used sheet of that grid,
 exactly as shown.
 Outer lines (patch outline and flap outline) are solid black; folds are
 dashed (valley) or dash-dot-dot (mountain), including the line between a face
@@ -185,7 +193,8 @@ mesh); the graph is stored in trailing comment lines. See
 | File | Role |
 |---|---|
 | `src/main.js` | App: scene, cameras, controls, picking, mode switching, files |
-| `src/gui.js` | dat.gui sidebar, one function per folder |
+| `src/gui.js` | Top bar (files, exports, view tabs) and sidebar, one function per section |
+| `src/ui.js` | Sidebar toolkit: sections of controls bound to getters and setters |
 | `src/help.js` | Help line and list of shortcuts |
 | `style.css` | Page layout and styles |
 | `src/meshModel.js` | OFF parsing, CMap2 construction, stable face/edge indices, geometry |

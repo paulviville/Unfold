@@ -10,17 +10,17 @@ const HINTS = {
 	Select: 'Select: click a face to select its patch, Ctrl + click to select several',
 	paint: 'Click a patch to select it and set its colour in the sidebar; hold G and click a patch to give it the same colour',
 	'2D': 'Drag a patch to move it; Ctrl + click or Shift + drag to select several',
-	svg: 'Click a patch to explode or attach it',
+	svg: 'Click a patch to explode or attach it; the sidebar adds this view to the booklet or the cover page',
 	booklet: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
-	svgBooklet: 'Save 3D SVG adds the view to the selected page, or to the first empty one',
 	cover: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
-	svgCover: 'Send to cover page adds the view to the cover page',
 };
 
 const SHORTCUTS = {
 	'All views': [
-		['Tab', 'next view'],
-		['G + click a patch', 'move it to the selected group (3D colouring: copy the colour)'],
+		['Tab, Shift + Tab', 'next, previous view'],
+		['V', 'side by side: 3D and 2D, 3D (SVG) and booklet or cover page'],
+		['F', 'frame all'],
+		['G + click a patch', 'move it to the selected group (colouring: copy the colour)'],
 		['right drag, wheel', 'pan, zoom'],
 		['H', 'hide / show the sidebar'],
 		['?', 'show / hide this list'],
@@ -32,7 +32,7 @@ const SHORTCUTS = {
 		['drag', 'turn the view'],
 		['click an axis (corner gizmo)', 'look along it'],
 	],
-	'3D colouring': [
+	Colouring: [
 		['click a patch', 'select it (Ctrl: several), to set its colour'],
 		['G + click a patch', 'give it the colour of the selected patch'],
 		['hold Space', 'rotation gizmo of the object'],
@@ -87,8 +87,8 @@ export class Help {
 	get open() { return !this.panel.hidden; }
 	toggle(open = !this.open) { this.panel.hidden = !open; }
 
-	/// layout: see LAYOUTS (side by side: the line of the 3D edit mode)
-	update(layout, editMode) {
-		this.hint.textContent = HINTS[layout] ?? HINTS[editMode];
+	/// view: see VIEWS (3D: the line of the edit mode)
+	update(view, editMode) {
+		this.hint.textContent = HINTS[view] ?? HINTS[editMode];
 	}
 }

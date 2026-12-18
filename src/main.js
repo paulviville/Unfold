@@ -33,17 +33,26 @@ function niceScale(x) {
 }
 
 const CLICK_TOLERANCE = 5; // px
-const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
+/// fields where the keys are typed, not shortcuts
+const isTextField = el => el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'number', 'search'].includes(el.type));
 const DEG = Math.PI / 180;
 
 /// settings of the edge numbers: name for a single edge -> name for the whole patch (see defaultLabels)
 const EDGE_SETTINGS = { size: 'edgeSize', along: 'edgeAlong', away: 'edgeAway' };
 
-/// views, in the order of the tabs and of the Tab key: name of the tab -> state.layout
-const LAYOUTS = {
-	'3D': '3D', '3D colouring': 'paint', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg',
-	'booklet': 'booklet', '3D (SVG) + booklet': 'svgBooklet',
-	'cover page': 'cover', '3D (SVG) + cover page': 'svgCover',
+/// views, in the order of the tabs and of the Tab key: state.view -> name of the tab
+const VIEWS = { '3D': '3D', paint: 'Colouring', '2D': '2D', svg: '3D (SVG)', booklet: 'Booklet', cover: 'Cover page' };
+
+/**
+ * What changing a setting of the state redraws (see App.set):
+ * print: the 2D view; pages: its page grid; svg: the 3D (SVG) view.
+ */
+const SETTING_EFFECTS = {
+	scale: 'print', flapHeight: 'print', fontSize: 'print', fill: 'print', bleed: null, duplexFlip: null,
+	pageFormat: 'pages', pageOrientation: 'pages', pageMargin: 'pages', showPages: 'pages',
+	svgShading: 'svg', svgEdges: 'svg', svgExplode: 'svg', svgGroupExplode: 'svg',
+	svgShowRest: 'svg', svgWholeMesh: 'svg', svgLabels: 'svg', svgLabelSize: 'svg',
+	showSkeleton: 'skeleton', showLabels: 'labels', rotateGizmo: 'gizmo', editMode: 'help', transformMode: null,
 };
 
 /// calls handler(event) on left clicks, not on drags; ignore(): pointer taken by something else (a gizmo)
@@ -123,9 +132,11 @@ class Viewport {
 class App {
 	constructor() {
 		this.presets = MESH_PRESETS;
-		this.layouts = LAYOUTS;
+		this.views = VIEWS;
 		this.state = {
-			layout: '3D',        // see LAYOUTS
+			view: '3D',          // see VIEWS
+			split: false,        // side by side: the view with its companion (see companion)
+			pagesView: 'booklet', // booklet | cover: the one beside the 3D (SVG) view
 			editMode: 'Add',
 			selected: null,      // selected patch id
 			selectedEdge: null,  // edge number being edited on the selected patch: edgeKey(face, edge)
@@ -145,7 +156,8 @@ class App {
 			fileName: 'unfold',
 		};
 
-		this.views = document.getElementById('views');
+		this.shown = new Set(['3D']); // views on screen, see setView
+		this.panes = document.getElementById('views');
 		this.status = document.getElementById('status');
 		this.help = new Help();
 		this.raycaster = new THREE.Raycaster();
@@ -157,26 +169,54 @@ class App {
 		this.setupCover();
 		window.addEventListener('keydown', e => this.onKey(e));
 		window.addEventListener('keyup', e => this.onKeyUp(e));
-		// dropdowns and check boxes give the keyboard back to the shortcuts once used
-		// (before their own handler: dat.gui doesn't update a focused dropdown)
-		document.addEventListener('change', e => { if (!isTextField(e.target)) e.target.blur(); }, true);
 		window.addEventListener('blur', () => { this.spaceHeld = this.shiftHeld = this.gHeld = false; this.updateGizmo3D(); });
 
 		this.loadPreset('dodecahedron');
 		this.gui = createGui(this);
-		this.setLayout('3D');
+		this.setView('3D');
 		this.animate();
 	}
 
-	get show3D() { return this.state.layout === '3D' || this.state.layout === 'split'; }
-	get showPaint() { return this.state.layout === 'paint'; }
+	get show3D() { return this.shown.has('3D'); }
+	get showPaint() { return this.shown.has('paint'); }
 	/// the 3D viewport: editing or colouring
 	get show3DPane() { return this.show3D || this.showPaint; }
-	get show2D() { return this.state.layout === '2D' || this.state.layout === 'split'; }
-	get showSvg() { return ['svg', 'svgBooklet', 'svgCover'].includes(this.state.layout); }
-	get showBooklet() { return this.state.layout === 'booklet' || this.state.layout === 'svgBooklet'; }
-	get showCover() { return this.state.layout === 'cover' || this.state.layout === 'svgCover'; }
+	get show2D() { return this.shown.has('2D'); }
+	get showSvg() { return this.shown.has('svg'); }
+	get showBooklet() { return this.shown.has('booklet'); }
+	get showCover() { return this.shown.has('cover'); }
 	get selectedPatch() { return this.graph.getPatch(this.state.selected) ?? null; }
+
+	/// the sidebar and the tabs are brought up to date once the current event is handled
+	changed() {
+		if (this.refreshing || !this.gui) return;
+		this.refreshing = true;
+		queueMicrotask(() => {
+			this.refreshing = false;
+			this.gui.refresh();
+		});
+	}
+
+	/**
+	 * Sets a setting of the state, and redraws what it changes (see SETTING_EFFECTS);
+	 * side: see setSide.
+	 */
+	set(key, value) {
+		if (key === 'side') return this.setSide(value);
+		if (!(key in SETTING_EFFECTS)) throw new Error(`Unknown setting ${key}`);
+		if (this.state[key] === value) return;
+		this.state[key] = value;
+		switch (SETTING_EFFECTS[key]) {
+			case 'print': if (this.show2D) this.rebuild2D(); break;
+			case 'pages': this.updatePages(); break;
+			case 'svg': this.updateSvg(); break;
+			case 'skeleton': this.view3D.showSkeleton = value; this.view3D.updateSkeleton(); break;
+			case 'labels': this.view2D.setLabelsVisible(value); break;
+			case 'gizmo': this.updateGizmo3D(); break;
+			case 'help': this.updateHelp(); break;
+		}
+		this.changed();
+	}
 
 	// ---------- 3D viewport ----------
 
@@ -208,7 +248,7 @@ class App {
 			const r = this.view3D.root.rotation;
 			Object.assign(this.state.rotation, { x: r.x / DEG, y: r.y / DEG, z: r.z / DEG });
 			this.axes3D.update();
-			this.gui?.refresh();
+			this.changed();
 		});
 		vp.scene.add(this.gizmo3D);
 
@@ -235,17 +275,10 @@ class App {
 		this.view3D.root.rotation.set(r.x * DEG, r.y * DEG, r.z * DEG);
 		this.axes3D?.update();
 		this.updateSvg?.();
-		this.gui?.refresh();
+		this.changed();
 	}
 
-	/// gizmo always shown (sidebar checkbox)
-	setRotateGizmo(on) {
-		this.state.rotateGizmo = on;
-		this.updateGizmo3D();
-		this.gui?.refresh();
-	}
-
-	/// the gizmo shows while Space is held or when the checkbox is on; it is
+	/// the gizmo shows while Space is held or when rotateGizmo is on; it is
 	/// only hidden once a drag in progress is over
 	updateGizmo3D() {
 		const on = this.state.rotateGizmo || this.spaceHeld;
@@ -333,8 +366,7 @@ class App {
 				e.stopImmediatePropagation(); // no panning, no click
 				let only = null; // patch selected alone by a click, when several are
 				if (e.ctrlKey || e.metaKey) {
-					const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
-					this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
+					this.toggleSelected(id);
 					if (!this.selection.has(id)) return;
 				} else if (!this.selection.has(id)) this.selectPatch(id);
 				else if (this.selection.size > 1) only = id;
@@ -418,7 +450,7 @@ class App {
 		if (MESH_PRESETS[name] && (!(this.graph?.patches.length || this.booklet?.pictures.some(p => p.view) || this.cover?.pictures.length) ||
 			confirm(`Replace the current project with the example "${name}"? Unsaved changes are lost.`)))
 			this.load(MESH_PRESETS[name], name + '.off', name);
-		else this.gui?.refresh();
+		else this.changed();
 	}
 
 	/// source: OFF string, or the raw content (ArrayBuffer) of a mesh file of any supported format
@@ -458,7 +490,7 @@ class App {
 		}
 		this.viewBooklet.update();
 		this.viewCover.update();
-		this.gui?.refresh();
+		this.changed();
 		const issues = [];
 		if (this.mesh.nonManifoldEdges) issues.push(`${this.mesh.nonManifoldEdges} non-manifold edges`);
 		if (this.mesh.unsewnEdges) issues.push(`${this.mesh.unsewnEdges} edges between flipped faces`);
@@ -484,7 +516,7 @@ class App {
 		this.updateSvg();
 		this.viewBooklet.update();
 		this.viewCover.update();
-		this.gui?.refresh();
+		this.changed();
 	}
 
 	/// selects one patch (null: none), and optionally one of its edge numbers
@@ -505,12 +537,19 @@ class App {
 		const patch = primary === null ? null : this.graph.getPatch(primary);
 		if (patch) this.graph.activeGroup = patch.group;
 		this.state.selectedEdge = primary === null ? null : edge;
-		this.gui?.refresh();
+		this.changed();
 		this.view3D.setSelection(this.selection);
 		if (this.show2D) {
 			if (hadEdge || this.state.selectedEdge !== null) this.rebuild2D(); // edge highlight
 			else this.view2D.setSelection(this.selection);
 		}
+	}
+
+	/// adds a patch to the selection, or removes it (Ctrl + click)
+	toggleSelected(id) {
+		if (id === null) return;
+		const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
+		this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
 	}
 
 	/// moves a patch to the selected group (hold G + click), keeping that group selected
@@ -527,11 +566,17 @@ class App {
 
 	// ----- selected patch and group (sidebar) -----
 
+	/// the group new patches go to
+	setActiveGroup(groupId) {
+		this.graph.activeGroup = groupId;
+		this.changed();
+	}
+
 	setSelectedPatchGroup(groupId) {
 		if (!this.selectedPatch) return;
 		this.graph.activeGroup = groupId;
 		// a move refreshes the sidebar through the graph change
-		if (!this.graph.setPatchGroup(this.state.selected, groupId)) this.gui.refresh();
+		if (!this.graph.setPatchGroup(this.state.selected, groupId)) this.changed();
 	}
 
 	deletePatch() {
@@ -552,7 +597,7 @@ class App {
 
 	renameGroup(id, name) {
 		if (!this.graph.renameGroup(id, name)) this.message(`Another group is already named ${name.trim()}`, true);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	deleteGroup() {
@@ -580,7 +625,7 @@ class App {
 		patch.labels = defaultLabels();
 		patch.edgeLabels = {};
 		this.updatePatchLabels(patch.id, true);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// copies the label settings of the selected patch to every patch
@@ -597,7 +642,7 @@ class App {
 		if (!patch || !this.state.selectedEdge) return;
 		delete patch.edgeLabels[this.state.selectedEdge];
 		this.updatePatchLabels(patch.id, true);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// selects the edge number edgeKey(face, edge) of the selected patch (null: none)
@@ -615,7 +660,7 @@ class App {
 		if (key) (patch.edgeLabels[key] ??= { size: null, along: null, away: null })[field] = value;
 		else patch.labels[EDGE_SETTINGS[field]] = value;
 		this.updatePatchLabels(patch.id, true);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	setPatchColor(id, color) {
@@ -631,7 +676,7 @@ class App {
 
 	randomPatchColor() {
 		this.setPatchColor(this.state.selected, PatchGraph.randomColor());
-		this.gui.refresh();
+		this.changed();
 	}
 
 	// ----- colouring (printed colours of the patches) -----
@@ -668,20 +713,21 @@ class App {
 		this.viewBooklet.update();
 		this.viewCover.update();
 		if (this.show2D) this.rebuild2D();
-		this.gui.refresh();
+		this.changed();
 	}
 
 	// ---------- views ----------
 
-	setSkeletonVisible(on) {
-		this.view3D.showSkeleton = on;
-		this.view3D.updateSkeleton();
+	/// size of the mesh's bounding box at the current scale, in mm (null: no mesh)
+	printSize() {
+		const box = this.mesh?.bbox;
+		return box && !box.isEmpty() ? box.getSize(new THREE.Vector3()).multiplyScalar(this.state.scale) : null;
 	}
 
-	/// called when the scale, the flap height or the default label size change
-	updatePrintSettings() {
-		if (this.show2D) this.rebuild2D();
-		this.gui.refresh();
+	/// sets the scale so that the mesh measures mm along an axis (x, y or z)
+	setPrintSize(axis, mm) {
+		const length = this.printSize()?.[axis] / this.state.scale;
+		if (length > 0 && mm > 0) this.set('scale', mm / length);
 	}
 
 	// ----- 3D (SVG) view -----
@@ -730,12 +776,12 @@ class App {
 
 	setupBooklet() {
 		this.viewBooklet = new ViewBooklet(document.getElementById('panebooklet'),
-			() => ({ booklet: this.booklet, graph: this.graph }), () => this.gui?.refresh());
+			() => ({ booklet: this.booklet, graph: this.graph }), () => this.changed());
 	}
 
 	setupCover() {
 		this.viewCover = new ViewBooklet(document.getElementById('panecover'),
-			() => ({ booklet: this.cover, graph: this.graph }), () => this.gui?.refresh());
+			() => ({ booklet: this.cover, graph: this.graph }), () => this.changed());
 	}
 
 	/// pictures being edited: those of the cover page when it is shown, else those of the booklet
@@ -765,7 +811,7 @@ class App {
 		if (!view) return;
 		const picture = this.booklet.add(view, this.viewBooklet.page);
 		this.viewBooklet.update(false);
-		this.gui.refresh();
+		this.changed();
 		const name = this.booklet.pageName(picture.page);
 		this.message(`Saved on ${/^\d/.test(name) ? 'page ' + name : 'the ' + name} of the booklet`);
 	}
@@ -776,7 +822,7 @@ class App {
 		if (!view) return;
 		this.cover.add(view);
 		this.viewCover.update(false);
-		this.gui.refresh();
+		this.changed();
 		const n = this.cover.pictures.length;
 		this.message(`Sent to the cover page (${n} picture${n > 1 ? 's' : ''})`);
 	}
@@ -799,10 +845,10 @@ class App {
 				p.unlabelled = (view.unlabelled ?? []).includes(p.id);
 			});
 		}
-		if (!this.showSvg) this.setLayout(this.showCover ? 'svgCover' : 'svgBooklet');
+		if (!this.showSvg) this.setView('svg', true); // beside the booklet or the cover page, the one shown
 		this.viewSvg.setViewpoint(view);
 		this.updateSvg();
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// deletes the selected pictures; the guides stay
@@ -816,7 +862,7 @@ class App {
 		model.remove(ids);
 		view.select();
 		view.update(false);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// shares the selected page, or the pages of the selected pictures, evenly between their pictures
@@ -840,7 +886,7 @@ class App {
 		if (key === 'pages') booklet.setPages(value);
 		else booklet.rearranging(() => { booklet[key] = value; });
 		this.viewBooklet.update(false);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// sets ownTitle, margin, format or orientation of the cover page
@@ -851,7 +897,7 @@ class App {
 		else cover.rearranging(() => { cover[key] = value; });
 		this.viewCover.framed = true;
 		this.viewCover.update(false);
-		this.gui.refresh();
+		this.changed();
 	}
 
 	/// the cover page as a PDF (pdf: true) or SVG file, at its paper size
@@ -915,14 +961,26 @@ class App {
 			mirrorPlacement(this.graph, (min + max) / 2 / this.state.scale);
 		}
 		this.state.side = side;
-		this.updatePrintSettings();
+		if (this.show2D) this.rebuild2D();
+		this.changed();
 	}
 
-	/// layout: see LAYOUTS
-	setLayout(layout) {
+	/// view shown beside a view when side by side (null: none)
+	companion(view) {
+		return { '3D': '2D', '2D': '3D', svg: this.state.pagesView, booklet: 'svg', cover: 'svg' }[view] ?? null;
+	}
+
+	/**
+	 * Shows a view (see VIEWS), alone or side by side with its companion.
+	 * The 3D (SVG) view goes with the booklet or the cover page, the one shown last.
+	 */
+	setView(view, split = this.state.split) {
 		const was2D = this.show2D, wasSvg = this.showSvg, wasPages = this.showBooklet || this.showCover;
-		this.state.layout = layout;
-		this.views.classList.toggle('split', ['split', 'svgBooklet', 'svgCover'].includes(layout));
+		if (view === 'booklet' || view === 'cover') this.state.pagesView = view;
+		Object.assign(this.state, { view, split });
+		const other = split ? this.companion(view) : null;
+		this.shown = new Set(other ? [view, other] : [view]);
+		this.panes.classList.toggle('split', !!other);
 		this.vp3D.pane.classList.toggle('hidden', !this.show3DPane);
 		this.view3D.setPaintMode(this.showPaint);
 		this.vp2D.pane.classList.toggle('hidden', !this.show2D);
@@ -941,8 +999,16 @@ class App {
 		if (this.show2D && !was2D) this.rebuild2D(true);
 		else if (this.show2D) this.frame2D();
 		if (!this.show2D) this.view2D.clear();
-		this.help.update(layout, this.state.editMode);
-		this.gui?.refresh();
+		this.updateHelp();
+		this.changed();
+	}
+
+	toggleSplit() {
+		this.setView(this.state.view, !this.state.split);
+	}
+
+	updateHelp() {
+		this.help.update(this.state.view, this.state.editMode);
 	}
 
 	rebuild2D(frame = false) {
@@ -1074,25 +1140,29 @@ class App {
 				this.updateGizmo3D();
 			}
 		}
-		if (this.show2D) {
-			if (key === 't') this.setTransformMode('translate');
-			if (key === 'r') this.setTransformMode('rotate');
-			if (key === 'escape') this.selectPatch(null);
-		}
-		if (this.show3D) {
-			if (key === 'a') this.setEditMode('Add');
-			if (key === 'd') this.setEditMode('Delete');
-			if (key === 's') this.setEditMode('Select');
+		if (key === 'escape') {
+			if (this.show2D || this.show3DPane) this.selectPatch(null);
+			if (this.showBooklet || this.showCover) this.pictures.view.select();
 		}
 		if (this.showBooklet || this.showCover) {
 			if (key === 'delete' || key === 'backspace') this.deletePictures();
-			if (key === 'escape') this.pictures.view.select();
 		}
 		if (key === 'tab') {
 			e.preventDefault();
-			const order = Object.values(LAYOUTS);
-			this.setLayout(order[(order.indexOf(this.state.layout) + 1) % order.length]);
+			const order = Object.keys(VIEWS);
+			const step = e.shiftKey ? order.length - 1 : 1;
+			this.setView(order[(order.indexOf(this.state.view) + step) % order.length]);
 		}
+		// letters, without Ctrl / Cmd / Alt (browser shortcuts)
+		if (e.ctrlKey || e.metaKey || e.altKey) return;
+		const action = {
+			f: () => this.frame(),
+			v: () => this.toggleSplit(),
+			h: () => this.gui.toggleSidebar(),
+			...this.show2D && { t: () => this.set('transformMode', 'translate'), r: () => this.set('transformMode', 'rotate') },
+			...this.show3D && { a: () => this.set('editMode', 'Add'), d: () => this.set('editMode', 'Delete'), s: () => this.set('editMode', 'Select') },
+		}[key];
+		action?.();
 	}
 
 	onKeyUp(e) {
@@ -1106,18 +1176,6 @@ class App {
 			this.spaceHeld = false;
 			this.updateGizmo3D();
 		}
-	}
-
-	setEditMode(mode) {
-		this.state.editMode = mode;
-		this.help.update(this.state.layout, mode);
-		this.gui?.refresh();
-	}
-
-	/// what dragging patches does in 2D: translate | rotate (around the center of the selection)
-	setTransformMode(mode) {
-		this.state.transformMode = mode;
-		this.gui?.refresh();
 	}
 
 	pick3D(event) {
@@ -1171,27 +1229,24 @@ class App {
 				if (patchOf(face) !== null) g.removeNode(face);
 				break;
 			}
-			case 'Select': {
-				const id = patchOf(pick.face);
-				if ((event.ctrlKey || event.metaKey) && id !== null) {
-					// adds the patch to the selection, or removes it
-					const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
-					this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
-				} else this.selectPatch(id);
+			case 'Select':
+				this.clickSelect(event, patchOf(pick.face));
 				break;
-			}
 		}
 		this.lastPointer3D = event;
 		this.updateHover3D();
 	}
 
+	/// click on a patch (id) or the background (null): selects it; Ctrl + click: adds it to the selection or removes it
+	clickSelect(event, id) {
+		if ((event.ctrlKey || event.metaKey) && id !== null) this.toggleSelected(id);
+		else this.selectPatch(id);
+	}
+
 	/// colouring view: selects the patch (Ctrl: several); with G held: gives it the colour of the selected one
 	clickPaint(event, id) {
 		if (this.gHeld) this.copyPaint(id);
-		else if ((event.ctrlKey || event.metaKey) && id !== null) {
-			const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
-			this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
-		} else this.selectPatch(id);
+		else this.clickSelect(event, id);
 	}
 
 	/// explodes / attaches a patch; with Ctrl: hides it; with Shift: the same for its group
