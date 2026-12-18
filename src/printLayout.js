@@ -1,4 +1,5 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
+import { isPainted } from './patchGraph.js';
 import { unfoldAll, autoArrange, applyTransform, patchLabelSize, patchLabelPosition, edgeLabelSettings } from './unfold.js';
 
 /**
@@ -11,12 +12,31 @@ import { unfoldAll, autoArrange, applyTransform, patchLabelSize, patchLabelPosit
  *   {type: 'line', kind: 'cut' | 'mountain' | 'valley', a, b}
  *   {type: 'text', kind: 'edge' | 'flap' | 'patch', text, x, y, size, angle (degrees, clockwise), baseline?}
  *   (x, y) is the center of the text, or the center of its baseline when `baseline` is set
+ *
+ * Faces are filled with the colour of their patch (patch.paint) when `fill` is
+ * 'colouring': on the printed side seen from the outside; seen from the inside,
+ * the colours go on the back of the sheet instead (patch.back: polygons in the
+ * same coordinates, drawn mirrored by the writers, expanded by `bleed` mm).
  */
+export const FILL_MODES = ['colouring', 'white'];
+
+/**
+ * Axis along which the back of a sheet is mirrored, so that its colours fall behind
+ * the faces printed on the front: 'x' or 'y'.
+ * @param flip edge on which the printer turns the sheet: 'long' (the usual default) | 'short'
+ */
+export function backMirrorAxis(width, height, flip) {
+	// turned on its long edge, a sheet is mirrored across its short dimension
+	return (flip === 'short') === (width <= height) ? 'y' : 'x';
+}
+
 export const DEFAULT_PRINT_OPTIONS = {
 	scale: 100,         // mm per mesh unit
 	flapHeight: 6,      // mm
 	fontSize: 3,        // mm
-	fillFaces: true,
+	fill: 'colouring',  // see FILL_MODES
+	bleed: 1,           // mm, expansion of the colours printed on the back (both sides printing is not exact)
+	duplexFlip: 'long', // edge on which the printer turns the sheets, for the back: long | short
 	side: 'outside',    // side of the surface that is drawn: outside | inside
 	margin: 10,         // mm
 	strokeWidth: 0.25,  // mm
@@ -47,10 +67,15 @@ export function buildPrintLayout(graph, userOptions) {
 		// drawing order: flaps (fill, outline, number) below the faces, so that a
 		// flap overlapping a neighbouring face is hidden by it; then faces; then
 		// fold and cut lines and edge numbers on top
-		const below = [], faces = [], items = [];
+		const below = [], faces = [], items = [], back = [];
+		const coloured = options.fill === 'colouring' && isPainted(patch);
+		const onBack = coloured && options.side === 'inside';
 
-		for (const { poly } of layout.faces)
-			faces.push({ type: 'polygon', kind: 'face', points: poly.map(toPrint), color: options.fillFaces ? patch.color : null });
+		for (const { poly } of layout.faces) {
+			const points = poly.map(toPrint);
+			faces.push({ type: 'polygon', kind: 'face', points, color: coloured && !onBack ? patch.paint : null });
+			if (onBack) back.push({ type: 'polygon', kind: 'back', points, color: patch.paint });
+		}
 
 		for (const fold of layout.folds)
 			items.push({ type: 'line', kind: fold.type, a: toPrint(fold.a), b: toPrint(fold.b) });
@@ -100,12 +125,14 @@ export function buildPrintLayout(graph, userOptions) {
 		box.expandByPoint(lp.clone().sub(half)).expandByPoint(lp.clone().add(half));
 		pbox.expandByPoint(lp.clone().sub(half)).expandByPoint(lp.clone().add(half));
 		items.push({ type: 'text', kind: 'patch', text, x: lp.x, y: lp.y, size: patchSize, angle: 0 });
-		patches.push({ number, items, box: pbox });
+		patches.push({ number, items, back, box: pbox });
 	}
 
 	if (box.isEmpty()) box.set(new THREE.Vector2(0, 0), new THREE.Vector2(10, 10));
 	box.min.subScalar(options.margin);
 	box.max.addScalar(options.margin);
 
-	return { patches, box, options };
+	// colours to print on the back of the sheets
+	const hasBack = patches.some(p => p.back.length);
+	return { patches, box, options, hasBack };
 }

@@ -1,11 +1,12 @@
 import { MeshModel, parseOff } from './meshModel.js';
-import { PatchGraph, LABEL_ANCHORS, EDGE_GAP } from './patchGraph.js';
+import { PatchGraph, LABEL_ANCHORS, EDGE_GAP, isPainted } from './patchGraph.js';
 import { CALLOUT_MODES } from './callouts.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
 import { Booklet, FLIP_MODES, MAX_PAGES } from './booklet.js';
 import { GUIDES } from './guides.js';
 import { Cover, COVER_FORMATS } from './cover.js';
 import { SIDES } from './unfold.js';
+import { FILL_MODES } from './printLayout.js';
 
 /**
  * Project file format (".off", still a valid OFF file).
@@ -20,6 +21,7 @@ import { SIDES } from './unfold.js';
  *   # UNFOLD 1
  *   # patch <id> <#rrggbb> <rootFace> [<x> <y> <angle>]
  *   # node <face> <parentFace> <edge>    (parents always listed before children)
+ *   # paint <patchId> <#rrggbb>          (printed colour of the patch, only when not white)
  *   # labels <patchId> <edgeSize|-> <patchSize|-> <anchor> <dx> <dy> [<edgeAlong> <edgeAway>]   (sizes and offsets in mm)
  *   # edgelabel <patchId> <face> <edge> <size|-> <along|-> <away|->   (one edge number, mm; - = patch setting)
  *   # flapflip <edge> <edge> ...
@@ -32,6 +34,7 @@ import { SIDES } from './unfold.js';
  *   # unlabelledgroups <groupId> ...       (3D (SVG) view: groups without patch numbers)
  *   # svg3d <color|grey> <outlines|all|none> <explode distance, fraction of the mesh size> [<show rest of mesh 0|1> [<group explode distance> [<patch numbers merged|patches|none> <size px> [<whole mesh 0|1>]]]]
  *   # pages <paper> <portrait|landscape> <margin mm>  (page grid used by the PDF export)
+ *   # fill <colouring|white> <back side expansion mm> <long|short>   (faces of the 2D SVG / PDF; inside: colours on the back, printed flipped on that edge)
  *   # booklet {pages, margin, numbers, flip, ownTitle}   (JSON, see booklet.js)
  *   # picture {page, x, y, w, h, view}     (JSON, one line per picture of the booklet, the last ones in front; guide: its name, instead of view)
  *   # cover {format, orientation, margin, ownTitle}   (JSON, cover page, see cover.js)
@@ -56,6 +59,8 @@ export function saveProject(graph, settings, booklet = null, cover = null) {
 		}
 		str += line + '\n';
 	}
+	for (const patch of graph.patches)
+		if (isPainted(patch)) str += `# paint ${patch.id} ${patch.paint}\n`;
 	for (const patch of graph.patches) {
 		const l = patch.labels;
 		if (l.edgeSize !== null || l.patchSize !== null || l.anchor !== 'center' || l.dx || l.dy || l.edgeAlong || l.edgeAway !== EDGE_GAP)
@@ -99,6 +104,8 @@ export function saveProject(graph, settings, booklet = null, cover = null) {
 		str += `# svg3d ${settings.svgShading} ${settings.svgEdges} ${settings.svgExplode} ${settings.svgShowRest === false ? 0 : 1} ${settings.svgGroupExplode ?? 0.3} ${settings.svgLabels ?? 'merged'} ${settings.svgLabelSize ?? 15} ${settings.svgWholeMesh ? 1 : 0}\n`;
 	if (settings?.pageFormat)
 		str += `# pages ${settings.pageFormat} ${settings.pageOrientation} ${settings.pageMargin}\n`;
+	if (settings?.fill)
+		str += `# fill ${settings.fill} ${settings.bleed ?? 1} ${settings.duplexFlip ?? 'long'}\n`;
 	if (booklet) str += saveBooklet(booklet, graph);
 	if (cover) str += saveCover(cover, graph);
 	return str;
@@ -191,6 +198,8 @@ export function loadProject(source) {
 	let rotation = null;
 	let pages = null;
 	let svg3d = null;
+	let print = null;
+	const paints = [];
 	const graph = new PatchGraph(mesh);
 	const warnings = [];
 
@@ -266,6 +275,20 @@ export function loadProject(source) {
 				if (groupExplode !== undefined) svg3d.svgGroupExplode = parseFloat(groupExplode) || 0;
 				if (Object.values(CALLOUT_MODES).includes(labels)) svg3d.svgLabels = labels;
 				if (parseFloat(labelSize) > 0) svg3d.svgLabelSize = parseFloat(labelSize);
+				break;
+			}
+			case 'paint': {
+				const [id, color] = parts.slice(1);
+				if (/^#[0-9a-f]{6}$/i.test(color ?? '')) paints.push({ id: parseInt(id), color: color.toLowerCase(), line });
+				else warnings.push(`invalid paint: ${line}`);
+				break;
+			}
+			case 'fill': {
+				const [fill, bleed, flip] = parts.slice(1);
+				print = {};
+				if (FILL_MODES.includes(fill)) print.fill = fill;
+				if (parseFloat(bleed) >= 0) print.bleed = parseFloat(bleed);
+				if (Object.values(FLIP_MODES).includes(flip)) print.duplexFlip = flip;
 				break;
 			}
 			case 'pages': {
@@ -356,8 +379,14 @@ export function loadProject(source) {
 		else warnings.push(`numbers off for unknown group ${id}`);
 	}
 
+	for (const { id, color, line } of paints) {
+		const patch = graph.getPatch(id);
+		if (patch) patch.paint = color;
+		else warnings.push(`paint of unknown patch: ${line}`);
+	}
+
 	const booklet = loadBooklet(bookletLine, pictureLines, warnings);
 	const cover = loadCover(coverLine, coverPictureLines, warnings);
 	if (warnings.length) console.warn(warnings);
-	return { mesh, graph, warnings, settings, rotation, pages, svg3d, booklet, cover };
+	return { mesh, graph, warnings, settings, rotation, pages, svg3d, print, booklet, cover };
 }

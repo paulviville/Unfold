@@ -3,6 +3,7 @@ import { TrackballControls } from './trackball.js';
 import { AxisGizmo } from './axisGizmo.js';
 import { patchCallouts, calloutItems, calloutsSvg } from './callouts.js';
 import { itemsSvg, escapeXml } from './drawing.js';
+import { WHITE } from './patchGraph.js';
 
 /**
  * "3D (SVG)" view: the patches of the mesh drawn as a vector image, seen
@@ -15,7 +16,8 @@ import { itemsSvg, escapeXml } from './drawing.js';
  * `patch.highlighted` draws it darker (the same flags on a group apply to all its patches).
  */
 
-export const SVG3D_SHADING = ['color', 'grey'];
+/// color: the patch colors; grey; colouring: the printed colours of the patches (on the outside, the inside stays white)
+export const SVG3D_SHADING = ['color', 'grey', 'colouring'];
 export const SVG3D_EDGES = ['outlines', 'all', 'none'];
 
 const LIGHT = new THREE.Vector3(-0.4, 0.6, 1).normalize(); // view space, from the upper left
@@ -143,13 +145,16 @@ export function projectFaces(graph, camera, width, height, matrix, options, stat
 		const own = states.exploded.has(patch.id) ? patchOffsets.get(patch.group)?.get(patch.id).multiplyScalar(options.explode) : null;
 		const group = groupOffset.get(patch.group);
 		const highlighted = !whole && states.highlighted?.has(patch.id);
+		const painted = options.shading === 'colouring';
+		const base = painted ? patch.paint ?? WHITE : patch.color;
 		const color = options.shading !== 'grey'
-			? (highlighted ? '#' + new THREE.Color(patch.color).multiplyScalar(HIGHLIGHT_DARKEN).getHexString() : patch.color)
+			? (highlighted ? '#' + new THREE.Color(base).multiplyScalar(HIGHLIGHT_DARKEN).getHexString() : base)
 			: whole ? WHOLE_GREY : highlighted ? HIGHLIGHT_GREY : GREY;
 		return {
 			id: patch.id,
 			faces: graph.patchFaces(patch.id),
 			color,
+			inside: painted ? (highlighted ? HIGHLIGHT_GREY : WHITE) : null, // color of the back of the faces
 			soft: !whole && options.shading === 'grey',
 			offset: own && group ? own.add(group) : own ?? group ?? null,
 		};
@@ -158,12 +163,13 @@ export function projectFaces(graph, camera, width, height, matrix, options, stat
 		const rest = [];
 		const inPatch = id => id !== null && (whole || states.shown.has(id) || states.hidden.has(id));
 		for (let f = 0; f < mesh.nbFaces; ++f) if (!inPatch(graph.facePatch[f])) rest.push(f);
-		const color = !whole ? REST : options.shading === 'grey' ? WHOLE_GREY : WHOLE_REST;
+		const color = !whole || options.shading === 'colouring' ? REST : options.shading === 'grey' ? WHOLE_GREY : WHOLE_REST;
 		groups.push({ id: null, faces: rest, color, soft: !whole, offset: null });
 	}
 	for (const patch of groups) {
 		const offset = patch.offset;
 		const base = new THREE.Color(patch.color);
+		const inside = patch.inside ? new THREE.Color(patch.inside) : base;
 		const { ambient, back } = patch.soft ? SOFT : STRONG;
 		for (const f of patch.faces) {
 			const darts = mesh.faceDarts(f);
@@ -178,7 +184,7 @@ export function projectFaces(graph, camera, width, height, matrix, options, stat
 			// facing the camera when the normal points toward it (camera at the view space origin)
 			const front = normal.dot(center) < 0;
 			const lit = ambient + (1 - ambient) * Math.max(0, (front ? normal : normal.negate()).dot(LIGHT));
-			const color = base.clone().multiplyScalar(front ? lit : lit * back);
+			const color = front ? base.clone().multiplyScalar(lit) : inside.clone().multiplyScalar(lit * back);
 			// edges of the face: patch outline, or fold between two faces of the patch
 			const edges = darts.map((d, i) => {
 				const g = mesh.faceOf(mesh.phi2(d));

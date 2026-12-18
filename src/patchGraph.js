@@ -10,6 +10,10 @@ import * as THREE from '../CMapJS/Libs/three.module.js';
  */
 export const LABEL_ANCHORS = ['center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
 export const EDGE_GAP = 0.5; // mm, default gap between an edge and its number
+/// printed colour of a patch (see the 3D colouring view), white by default
+export const WHITE = '#ffffff';
+export const isPainted = patch => !!patch.paint && patch.paint.toLowerCase() !== WHITE;
+
 export function defaultLabels() {
 	return { edgeSize: null, patchSize: null, anchor: 'center', dx: 0, dy: 0, edgeAlong: 0, edgeAway: EDGE_GAP };
 }
@@ -25,7 +29,7 @@ export function defaultLabels() {
 export class PatchGraph {
 	constructor(mesh) {
 		this.mesh = mesh;
-		this.patches = [];      // {id, color: '#rrggbb', root: faceIndex, transform: {x, y, angle} | null}
+		this.patches = [];      // {id, color: '#rrggbb', paint: '#rrggbb', root: faceIndex, transform: {x, y, angle} | null}
 		this.nextId = 1;
 		this.facePatch = new Array(mesh.nbFaces).fill(null); // patch id per face
 		this.faceParent = new Array(mesh.nbFaces).fill(-1);  // parent face index
@@ -151,7 +155,7 @@ export class PatchGraph {
 	createPatch(face, color = PatchGraph.randomColor(), id = this.nextId, group = this.activeGroup) {
 		if (this.facePatch[face] !== null) return null;
 		if (!this.getGroup(group)) group = this.groups[0].id;
-		const patch = { id, color, root: face, group, transform: null, labels: defaultLabels(), edgeLabels: {}, hidden: false, exploded: false, highlighted: false, unlabelled: false };
+		const patch = { id, color, paint: WHITE, root: face, group, transform: null, labels: defaultLabels(), edgeLabels: {}, hidden: false, exploded: false, highlighted: false, unlabelled: false };
 		this.nextId = Math.max(this.nextId, id + 1);
 		this.patches.push(patch);
 		this.facePatch[face] = id;

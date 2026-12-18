@@ -34,11 +34,17 @@ into it; `Delete selected group` moves its patches to the previous group.
 A project with no groups puts all its patches in group A.
 
 **Views** — the tabs at the top (or the Tab key, which cycles) show the 3D view,
-the 2D view, both side by side, the 3D (SVG) view, the booklet, or these last two
+the 3D colouring view, the 2D view, both side by side, the 3D (SVG) view, the booklet, or these last two
 side by side. Side by side, edits made in 3D show up in 2D immediately. `Frame all` centers the visible views.
 
+**3D colouring view** — sets the colour printed on each patch (white by default).
+The skeleton is hidden and the patch outlines are drawn in black. Click a patch to
+select it (Ctrl+click for several) and set its colour in the "Colouring" folder;
+hold **G** and click a patch to give it the colour of the selected patch.
+`Apply to all patches` gives the selected colour to every patch.
+
 **3D (SVG) view** — the patches drawn as a vector image (flat shading, in the
-patch colors or in grey), starting from the 3D view's viewpoint (`Use 3D
+patch colors, in grey or in their printed colours — `colouring`, also in `whole mesh`), starting from the 3D view's viewpoint (`Use 3D
 viewpoint` goes back to it); drag to turn, wheel to zoom. The list in the
 top-left corner shows / hides each group and each patch, and explodes them or
 keeps them attached: an exploded group moves away from the mesh center
@@ -124,6 +130,13 @@ The PDF is vector and printed at 1:1.
 in the 2D view, the SVG and the PDF: `outside`, or `inside` to hide the printed
 lines and numbers once assembled. The whole drawing is then mirrored (the
 numbers stay readable), and mountain and valley folds are swapped.
+`fill faces`: `colouring` fills the faces with the colours of the 3D colouring
+view, `white` leaves them white. Seen from the `outside`, the colours are printed
+with the lines. Seen from the `inside`, they go on the back of the sheets: the PDF
+has each page followed by its back (the colours only, mirrored), to print on both
+sides flipped on the edge chosen in `print flipped on` (long edge by default); the
+SVG export gives a second file, `-back.svg`. As printing on both sides is not
+exact, the colours on the back go `back expansion` mm (1 by default) over their faces.
 
 **Layout & print** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
 `fit` for a single page the size of the drawing), its orientation and margin.
@@ -152,6 +165,7 @@ mesh); the graph is stored in trailing comment lines. See
 # labels <patchId> <edgeSize|-> <patchSize|-> <anchor> <dx> <dy> [<edgeAlong> <edgeAway>]
 # edgelabel <patchId> <face> <edge> <size|-> <along|-> <away|->
 # node <face> <parentFace> <edge>
+# paint <patchId> <#rrggbb>          (printed colour, only when not white)
 # flapflip <edge> ...
 # settings <scale> <flap height> <label size> [<outside|inside>]
 # view3d <rx> <ry> <rz>
@@ -160,6 +174,7 @@ mesh); the graph is stored in trailing comment lines. See
 # patchview <patchId> <shown 0|1> <exploded 0|1>
 # svg3d <color|grey> <outlines|all|none> <explode distance> [<show rest 0|1> [<group explode distance> [<merged|patches|none> <number size px> [<whole mesh 0|1>]]]]
 # pages <paper> <portrait|landscape> <margin>
+# fill <colouring|white> <back expansion mm> <long|short>
 # booklet {pages, margin, numbers, flip, ownTitle}   (JSON)
 # picture {page, x, y, w, h, view}                   (JSON, one line per picture; `guide` instead of `view` for those of page 1)
 ```
@@ -175,7 +190,7 @@ mesh); the graph is stored in trailing comment lines. See
 | `src/meshModel.js` | OFF parsing, CMap2 construction, stable face/edge indices, geometry |
 | `src/patchGraph.js` | Patches and their face trees (add / delete subtree), groups of patches |
 | `src/unfold.js` | Patch unfolding, cut/fold classification, flaps, numbering, auto layout |
-| `src/view3d.js` / `src/view2d.js` | 3D and 2D rendering |
+| `src/view3d.js` / `src/view2d.js` | 3D (and 3D colouring) and 2D rendering |
 | `src/viewSvg3d.js` | 3D (SVG) view: vector rendering of the patches, show / explode list |
 | `src/callouts.js` | Patch numbers of the 3D (SVG) view and their leader lines |
 | `src/booklet.js` | Booklet: pages, saved pictures, printing order |

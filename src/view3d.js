@@ -1,6 +1,11 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 
+import { WHITE } from './patchGraph.js';
+
 const UNASSIGNED_COLOR = new THREE.Color(0xc8c8c8);
+const PAINT_REST_COLOR = new THREE.Color(0x8c8c8c); // colouring: faces in no patch, darker than white patches
+const OUTLINE_COLOR = 0x1a1a1a;   // colouring: patch outlines
+const EDGE_COLOR = 0x333333, PAINT_EDGE_COLOR = 0xb4b4b4;
 const HOVER_COLOR = 0xffcc00;
 const DELETE_COLOR = 0xff2020;
 const SELECTION_COLOR = 0x00ff40; // outline of the selected patches
@@ -46,6 +51,8 @@ function disposeObject(obj) {
 
 /**
  * 3D view of the mesh, coloured by patch, with the skeleton graph on top.
+ * In colouring mode (paintMode), the faces show the printed colours of the
+ * patches (white by default) and the patch outlines instead of the skeleton.
  */
 export class View3D {
 	constructor() {
@@ -60,6 +67,18 @@ export class View3D {
 		this.selectionMaterial = new THREE.MeshBasicMaterial({ color: SELECTION_COLOR });
 		this.selectionMaterial.shared = true;
 		this.selected = new Set(); // ids of the selected patches
+		this.paintMode = false;
+		this.outlineMaterial = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR });
+		this.outlineMaterial.shared = true;
+	}
+
+	setPaintMode(on) {
+		if (on === this.paintMode) return;
+		this.paintMode = on;
+		if (this.mesh) {
+			this.edges.material.color.set(on ? PAINT_EDGE_COLOR : EDGE_COLOR);
+			this.update();
+		}
 	}
 
 	setModel(mesh, graph) {
@@ -103,7 +122,7 @@ export class View3D {
 		});
 		const edgeGeometry = new THREE.BufferGeometry();
 		edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
-		this.edges = new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial({ color: 0x333333 }));
+		this.edges = new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial({ color: this.paintMode ? PAINT_EDGE_COLOR : EDGE_COLOR }));
 		this.content.add(this.edges);
 
 		// hover highlight
@@ -116,6 +135,9 @@ export class View3D {
 		this.selection = new THREE.Group();
 		this.content.add(this.selection);
 
+		this.outlines = new THREE.Group(); // colouring mode
+		this.content.add(this.outlines);
+
 		this.offset = mesh.size * 0.004;
 		this.update();
 	}
@@ -123,7 +145,27 @@ export class View3D {
 	update() {
 		this.updateColors();
 		this.updateSkeleton();
+		this.updateOutlines();
 		this.updateSelection();
+	}
+
+	/// colouring mode: the edges between two patches, or between a patch and the rest
+	updateOutlines() {
+		this.outlines.children.slice().forEach(c => { this.outlines.remove(c); disposeObject(c); });
+		if (!this.paintMode) return;
+		const { mesh, graph } = this;
+		const color = new THREE.Color(OUTLINE_COLOR);
+		const segments = [];
+		mesh.edgeDart.forEach((d, e) => {
+			const faces = mesh.edgeFaces(e);
+			const [p0, p1] = faces.map(f => (f >= 0 ? graph.facePatch[f] : null));
+			if (p0 === p1 || (p0 === null && p1 === null)) return;
+			// lifted a little out of the faces, over the thin edges
+			const n = faces.filter(f => f >= 0).reduce((s, f) => s.add(mesh.faceNormal[f]), new THREE.Vector3()).normalize();
+			const lift = n.multiplyScalar(this.offset * 0.3);
+			segments.push({ a: mesh.vertexPos(d).clone().add(lift), b: mesh.vertexPos(mesh.phi1(d)).clone().add(lift), color });
+		});
+		if (segments.length) this.outlines.add(makeSegments(segments, mesh.meanEdgeLength * 0.012, this.outlineMaterial));
 	}
 
 	/// ids: the selected patches, outlined in bright green
@@ -152,6 +194,7 @@ export class View3D {
 
 	faceColor(f) {
 		const id = this.graph.facePatch[f];
+		if (this.paintMode) return id === null ? PAINT_REST_COLOR : new THREE.Color(this.graph.getPatch(id).paint ?? WHITE);
 		return id === null ? UNASSIGNED_COLOR : new THREE.Color(this.graph.getPatch(id).color);
 	}
 
@@ -176,7 +219,7 @@ export class View3D {
 
 	updateSkeleton() {
 		this.skeleton.children.slice().forEach(c => { this.skeleton.remove(c); disposeObject(c); });
-		this.skeleton.visible = this.showSkeleton;
+		this.skeleton.visible = this.showSkeleton && !this.paintMode;
 		const { mesh, graph } = this;
 		const r = mesh.meanEdgeLength * 0.04;
 		const nodes = [], links = [];

@@ -7,7 +7,7 @@ import { loadProject, saveProject } from './fileFormat.js';
 import { exportSvg } from './svgExport.js';
 import { exportPdf } from './pdfExport.js';
 import { parseMeshFile, MESH_EXTENSIONS } from './meshFormats.js';
-import { PatchGraph, defaultLabels } from './patchGraph.js';
+import { PatchGraph, defaultLabels, WHITE } from './patchGraph.js';
 import { autoArrange, unfoldAll, mirrorPlacement, edgeKey } from './unfold.js';
 import { pageSpec, cellRange, patchPrintBox, crossesPages, arrangeOnPages } from './pageGrid.js';
 import { View3D } from './view3d.js';
@@ -41,7 +41,7 @@ const EDGE_SETTINGS = { size: 'edgeSize', along: 'edgeAlong', away: 'edgeAway' }
 
 /// views, in the order of the tabs and of the Tab key: name of the tab -> state.layout
 const LAYOUTS = {
-	'3D': '3D', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg',
+	'3D': '3D', '3D colouring': 'paint', '2D': '2D', 'side by side': 'split', '3D (SVG)': 'svg',
 	'booklet': 'booklet', '3D (SVG) + booklet': 'svgBooklet',
 	'cover page': 'cover', '3D (SVG) + cover page': 'svgCover',
 };
@@ -62,6 +62,9 @@ const PROJECT_DEFAULTS = {
 	flapHeight: 6,       // mm
 	fontSize: 3.5,       // mm
 	side: 'outside',     // side of the patches drawn in 2D: outside | inside (mirrored)
+	fill: 'colouring',   // faces of the 2D SVG / PDF: colouring (printed colours of the patches) | white
+	bleed: 1,            // mm, expansion of the colours printed on the back (seen from the inside)
+	duplexFlip: 'long',  // edge on which the printer turns the sheets: long | short
 	// 3D (SVG) view
 	svgShading: 'grey',  // color | grey
 	svgEdges: 'outlines', // outlines | all | none
@@ -133,7 +136,6 @@ class App {
 			rotateGizmo: false,
 			// SVG export / 2D view settings
 			scale: 100,          // mm per mesh unit
-			fillFaces: true,
 			pageFormat: 'A4',    // PDF pages: fit or tiled on a paper size
 			pageOrientation: 'portrait',
 			pageMargin: 10,      // mm, unprinted border of each sheet
@@ -167,6 +169,9 @@ class App {
 	}
 
 	get show3D() { return this.state.layout === '3D' || this.state.layout === 'split'; }
+	get showPaint() { return this.state.layout === 'paint'; }
+	/// the 3D viewport: editing or colouring
+	get show3DPane() { return this.show3D || this.showPaint; }
 	get show2D() { return this.state.layout === '2D' || this.state.layout === 'split'; }
 	get showSvg() { return ['svg', 'svgBooklet', 'svgCover'].includes(this.state.layout); }
 	get showBooklet() { return this.state.layout === 'booklet' || this.state.layout === 'svgBooklet'; }
@@ -255,6 +260,8 @@ class App {
 		if (!e || e.buttons || (this.gizmo3D.object && this.gizmo3D.axis !== null))
 			return this.view3D.setHover(null);
 		const pick = this.pick3D(e);
+		// colouring: whole faces only
+		if (this.showPaint) return this.view3D.setHover(pick && { ...pick, edge: -1 });
 		const deleting = this.clickMode3D(this.shiftHeld) === 'Delete' && pick && this.graph.facePatch[pick.face] !== null;
 		this.view3D.setHover(pick, deleting);
 	}
@@ -428,7 +435,7 @@ class App {
 		this.state.fileName = name.replace(/\.[^.]*$/, '');
 		this.state.preset = preset;
 		Object.assign(this.state, PROJECT_DEFAULTS, { scale: niceScale(200 / this.mesh.size) }, // about 20 cm across
-			result.settings, result.svg3d, result.pages);
+			result.settings, result.svg3d, result.pages, result.print);
 		Object.assign(this.state, { selected: this.graph.patches[0]?.id ?? null, selectedEdge: null });
 		this.selection = new Set(this.state.selected === null ? [] : [this.state.selected]);
 		this.booklet = Object.assign(result.booklet, { defaultTitle: this.state.fileName });
@@ -624,6 +631,42 @@ class App {
 
 	randomPatchColor() {
 		this.setPatchColor(this.state.selected, PatchGraph.randomColor());
+		this.gui.refresh();
+	}
+
+	// ----- colouring (printed colours of the patches) -----
+
+	/// sets the printed colour of patches (default: the selected ones)
+	setPaint(color, ids = [...this.selection]) {
+		const patches = ids.map(id => this.graph.getPatch(id)).filter(Boolean);
+		if (!patches.length) return;
+		patches.forEach(p => { p.paint = color.toLowerCase(); });
+		this.onPaintChange();
+	}
+
+	/// gives every patch the colour of the selected one
+	paintAll() {
+		const patch = this.selectedPatch;
+		if (!patch || !this.graph.patches.length) return;
+		this.setPaint(patch.paint ?? WHITE, this.graph.patches.map(p => p.id));
+		this.message(`Every patch is now ${patch.paint ?? WHITE}`);
+	}
+
+	/// G + click in the colouring view: the clicked patch takes the colour of the selected one
+	copyPaint(id) {
+		const source = this.selectedPatch, target = id === null ? null : this.graph.getPatch(id);
+		if (!target) return;
+		if (!source) { this.message('Select a patch first: its colour is the one given', true); return; }
+		if (target === source) return;
+		this.setPaint(source.paint ?? WHITE, [target.id]);
+		this.message(`${this.graph.patchLabel(target.id)} takes the colour of ${this.graph.patchLabel(source.id)}`);
+	}
+
+	onPaintChange() {
+		this.view3D.updateColors();
+		this.updateSvg();
+		this.viewBooklet.update();
+		this.viewCover.update();
 		this.gui.refresh();
 	}
 
@@ -879,7 +922,8 @@ class App {
 		const was2D = this.show2D, wasSvg = this.showSvg, wasPages = this.showBooklet || this.showCover;
 		this.state.layout = layout;
 		this.views.classList.toggle('split', ['split', 'svgBooklet', 'svgCover'].includes(layout));
-		this.vp3D.pane.classList.toggle('hidden', !this.show3D);
+		this.vp3D.pane.classList.toggle('hidden', !this.show3DPane);
+		this.view3D.setPaintMode(this.showPaint);
 		this.vp2D.pane.classList.toggle('hidden', !this.show2D);
 		this.viewSvg.pane.classList.toggle('hidden', !this.showSvg);
 		this.viewBooklet.pane.classList.toggle('hidden', !this.showBooklet);
@@ -966,7 +1010,7 @@ class App {
 	}
 
 	frame() {
-		if (this.show3D) this.frame3D();
+		if (this.show3DPane) this.frame3D();
 		if (this.show2D) this.frame2D();
 		if (this.showSvg) this.frame3D(this.viewSvg.camera, this.viewSvg.controls);
 		if (this.showBooklet) this.viewBooklet.frame();
@@ -1022,7 +1066,7 @@ class App {
 			this.shiftHeld = true;
 			this.updateHover3D();
 		}
-		if (key === ' ' && this.show3D) {
+		if (key === ' ' && this.show3DPane) {
 			e.preventDefault();
 			if (!this.spaceHeld) {
 				this.spaceHeld = true;
@@ -1085,6 +1129,7 @@ class App {
 		if (!pick) return;
 		const g = this.graph;
 		const patchOf = f => (f >= 0 ? g.facePatch[f] : null);
+		if (this.showPaint) return this.clickPaint(event, patchOf(pick.face));
 		if (this.gHeld) return this.moveToGroup(patchOf(pick.face));
 
 		switch (this.clickMode3D(event.shiftKey)) {
@@ -1137,6 +1182,15 @@ class App {
 		}
 		this.lastPointer3D = event;
 		this.updateHover3D();
+	}
+
+	/// colouring view: selects the patch (Ctrl: several); with G held: gives it the colour of the selected one
+	clickPaint(event, id) {
+		if (this.gHeld) this.copyPaint(id);
+		else if ((event.ctrlKey || event.metaKey) && id !== null) {
+			const ids = this.selection.has(id) ? [...this.selection].filter(i => i !== id) : [...this.selection, id];
+			this.setSelection(ids, ids.includes(id) ? id : ids.at(-1) ?? null);
+		} else this.selectPatch(id);
 	}
 
 	/// explodes / attaches a patch; with Ctrl: hides it; with Shift: the same for its group
@@ -1202,9 +1256,12 @@ class App {
 			return;
 		}
 		const s = this.state;
-		const svg = exportSvg(this.graph, this.printOptions());
+		const { svg, back } = exportSvg(this.graph, this.printOptions());
 		this.download(svg, s.fileName + '.svg', 'image/svg+xml');
+		// the colours on the back of the sheet, in a second file (after the first one: browsers may ask to allow both)
+		if (back) setTimeout(() => this.download(back, s.fileName + '-back.svg', 'image/svg+xml'), 300);
 		if (this.show2D) this.rebuild2D(); // new patches may have been auto-arranged
+		if (back) this.message(`Exported ${s.fileName}.svg and ${s.fileName}-back.svg: the colours, mirrored, to print on the back (flipped on the ${s.duplexFlip} edge)`);
 	}
 
 	exportPdf() {
@@ -1214,17 +1271,18 @@ class App {
 		}
 		const s = this.state;
 		const spec = pageSpec(s);
-		const { pdf, pages } = exportPdf(this.graph, this.printOptions(), spec);
+		const { pdf, pages, sheets, hasBack } = exportPdf(this.graph, this.printOptions(), spec);
 		this.download(pdf, s.fileName + '.pdf', 'application/pdf');
 		if (this.show2D) this.rebuild2D();
 		const crossing = spec ? [...this.pageCheck().crossing].map(id => this.graph.patchLabel(id)) : [];
-		this.message(`Exported ${s.fileName}.pdf (${pages} page${pages > 1 ? 's' : ''})` +
+		this.message(`Exported ${s.fileName}.pdf (${pages} page${pages > 1 ? 's' : ''}` +
+			(hasBack ? `: ${sheets} sheet${sheets > 1 ? 's' : ''} to print on both sides, flipped on the ${s.duplexFlip} edge` : '') + ')' +
 			(crossing.length ? ` — ${crossing.join(', ')} span${crossing.length > 1 ? '' : 's'} several pages` : ''), crossing.length > 0);
 	}
 
 	printOptions() {
 		const s = this.state;
-		return { scale: s.scale, flapHeight: s.flapHeight, fontSize: s.fontSize, fillFaces: s.fillFaces, side: s.side };
+		return { scale: s.scale, flapHeight: s.flapHeight, fontSize: s.fontSize, fill: s.fill, bleed: s.bleed, duplexFlip: s.duplexFlip, side: s.side };
 	}
 
 	openFile() {

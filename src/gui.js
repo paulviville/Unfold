@@ -1,6 +1,7 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { GUI } from '../CMapJS/Libs/dat.gui.module.js';
-import { LABEL_ANCHORS } from './patchGraph.js';
+import { LABEL_ANCHORS, WHITE } from './patchGraph.js';
+import { FILL_MODES } from './printLayout.js';
 import { PAGE_FORMATS } from './pdfExport.js';
 import { SIDES, edgeKey, edgeLabelSettings, patchLabelSize } from './unfold.js';
 import { SVG3D_SHADING, SVG3D_EDGES } from './viewSvg3d.js';
@@ -25,6 +26,7 @@ export function createGui(app) {
 		{ build: fileFolder, title: 'File', open: true },
 		{ build: viewFolder, title: 'View', open: true },
 		{ build: editFolder, title: '3D editing', open: true, shown: () => app.show3D },
+		{ build: paintFolder, title: 'Colouring', open: true, shown: () => app.showPaint },
 		{ build: patchFolder, title: 'Patches & groups' },
 		{ build: labelFolder, title: 'Labels', shown: () => app.show2D },
 		{ build: printFolder, title: 'Layout & print', open: true, shown: () => app.show2D },
@@ -101,6 +103,22 @@ function editFolder(folder, app) {
 		'Keys A, D, S; hold Shift to delete in any mode');
 	tip(folder.add(state, 'rotateGizmo').name('rotation gizmo').onChange(on => app.setRotateGizmo(on)), 'Or hold Space');
 	button(folder, 'Reset rotation', () => app.setRotation({ x: 0, y: 0, z: 0 }));
+}
+
+/// printed colours of the patches (3D colouring view)
+function paintFolder(folder, app) {
+	const ui = { paint: WHITE };
+	const paint = tip(folder.addColor(ui, 'paint').name('colour').onChange(c => app.setPaint(c)),
+		'Printed colour of the selected patches (Ctrl + click to select several). Hold G and click a patch to give it this colour.');
+	const ofPatch = [
+		button(folder, 'White', () => app.setPaint(WHITE), 'The selected patches go back to white'),
+		button(folder, 'Apply to all patches', () => app.paintAll(), 'Every patch takes the colour of the selected one'),
+	];
+	return () => {
+		const selected = app.selectedPatch;
+		if (selected) ui.paint = selected.paint ?? WHITE;
+		[paint, ...ofPatch].forEach(c => enable(c, !!selected));
+	};
 }
 
 function patchFolder(folder, app) {
@@ -222,7 +240,12 @@ function printFolder(folder, app) {
 	tip(folder.add(state, 'flapHeight', 0, 30).name('flap height').onFinishChange(update), 'mm');
 	tip(folder.add(ui, 'side', SIDES).name('seen from'),
 		'Side of the patches that is printed. inside: mirrored, so that the lines and numbers are hidden once assembled');
-	tip(folder.add(state, 'fillFaces').name('fill faces'), 'With the patch color, in the exported SVG and PDF');
+	tip(folder.add(state, 'fill', FILL_MODES).name('fill faces'),
+		'Exported SVG and PDF. colouring: the colours of the 3D colouring view; seen from the inside, they are printed on the back of the sheets');
+	tip(folder.add(state, 'bleed', 0, 5, 0.1).name('back expansion'),
+		'mm: the colours printed on the back go this far over the outline of their faces, as printing on both sides is not exact');
+	tip(folder.add(state, 'duplexFlip', FLIP_MODES).name('print flipped on'),
+		'Edge on which the printer turns the sheets (print dialog), for the colours on the back; long edge: the usual default');
 	tip(folder.add(state, 'pageFormat', PAGE_FORMATS).name('paper').onChange(updatePages), 'fit: one page the size of the drawing');
 	folder.add(state, 'pageOrientation', ['portrait', 'landscape']).name('orientation').onChange(updatePages);
 	tip(folder.add(state, 'pageMargin', 0, 30, 1).name('margin').onFinishChange(updatePages), 'mm, unprinted border of each page');
@@ -242,7 +265,8 @@ function svgFolder(folder, app) {
 	const redraw = () => app.updateSvg();
 	button(folder, 'Save 3D SVG', () => app.savePicture(), 'Adds this view to the booklet: on its selected page, or on the first empty one');
 	button(folder, 'Send to cover page', () => app.sendToCover(), 'Adds this view to the cover page, between the title and the logo');
-	folder.add(state, 'svgShading', SVG3D_SHADING).name('shading').onChange(redraw);
+	tip(folder.add(state, 'svgShading', SVG3D_SHADING).name('shading').onChange(redraw),
+		'color: the patch colors; grey; colouring: the printed colours of the 3D colouring view (the inside stays white)');
 	folder.add(state, 'svgEdges', SVG3D_EDGES).name('edges').onChange(redraw);
 	tip(folder.add(state, 'svgGroupExplode', 0, 2, 0.01).name('group distance').onChange(redraw), 'Offset of the exploded groups, as a fraction of the mesh size');
 	tip(folder.add(state, 'svgExplode', 0, 1, 0.01).name('patch distance').onChange(redraw), 'Spread of the exploded patches around the center of their group, as a fraction of the mesh size');

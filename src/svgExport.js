@@ -1,10 +1,6 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
-import { buildPrintLayout } from './printLayout.js';
+import { buildPrintLayout, backMirrorAxis } from './printLayout.js';
 import { escapeXml } from './drawing.js';
-
-/// light, opaque version of a patch color (35 % over white), so that faces hide
-/// the flaps drawn below them
-const tint = hex => '#' + new THREE.Color('#ffffff').lerp(new THREE.Color(hex), 0.35).getHexString();
 
 // dash patterns (mm), shared with the PDF export
 export const VALLEY_DASH = '3 1.5';
@@ -35,9 +31,13 @@ function legend(box, margin, fmt) {
  * - every cut edge carries its number on both sides, so matching edges can be glued
  * - exactly one side of each glued edge carries a flap
  * - each patch is labelled with its group and number (A1, Wing 2…)
+ * - faces filled with the colours of the patches (fill: 'colouring'); seen from the
+ *   inside, the colours are on the back of the sheet: a second drawing, mirrored
+ *
+ * @returns {svg, back}: back is null when nothing is printed on the back
  */
 export function exportSvg(graph, userOptions) {
-	const { patches, box, options } = buildPrintLayout(graph, userOptions);
+	const { patches, box, options, hasBack } = buildPrintLayout(graph, userOptions);
 
 	const fmt = x => (Math.round(x * 1000) / 1000).toString();
 	const pts = poly => poly.map(p => `${fmt(p.x)},${fmt(p.y)}`).join(' ');
@@ -47,8 +47,8 @@ export function exportSvg(graph, userOptions) {
 			case 'polygon':
 				// without colors, faces and flaps are filled in white
 				const fill = item.kind === 'face'
-					? ` fill="${item.color ? tint(item.color) : '#ffffff'}"`
-					: ` fill="${options.fillFaces ? '#eeeeee' : '#ffffff'}"`;
+					? ` fill="${item.color ?? '#ffffff'}"`
+					: ` fill="${options.fill === 'colouring' ? '#eeeeee' : '#ffffff'}"`;
 				return `<polygon class="${item.kind}"${fill} points="${pts(item.points)}"/>`;
 			case 'line': {
 				const cls = item.kind === 'cut' ? 'cut' : `fold ${item.kind}`;
@@ -66,9 +66,23 @@ export function exportSvg(graph, userOptions) {
 
 	const size = box.getSize(new THREE.Vector2());
 	const sw = fmt(options.strokeWidth);
-	return `<?xml version="1.0" encoding="UTF-8"?>
+	const head = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${fmt(size.x)}mm" height="${fmt(size.y)}mm" viewBox="${fmt(box.min.x)} ${fmt(box.min.y)} ${fmt(size.x)} ${fmt(size.y)}">
-<style>
+`;
+
+	// back: the colours, mirrored, expanded by a stroke of their own colour
+	let back = null;
+	if (hasBack) {
+		const mirror = backMirrorAxis(size.x, size.y, options.duplexFlip) === 'x'
+			? `matrix(-1 0 0 1 ${fmt(box.min.x + box.max.x)} 0)` : `matrix(1 0 0 -1 0 ${fmt(box.min.y + box.max.y)})`;
+		const width = fmt(2 * options.bleed);
+		const polygons = patches.filter(p => p.back.length).map(({ number, back }) =>
+			`<g id="back-${escapeXml(number.replace(/\s/g, '-'))}">\n  ` + back.map(item =>
+				`<polygon fill="${item.color}"${options.bleed > 0 ? ` stroke="${item.color}" stroke-width="${width}" stroke-linejoin="round"` : ''} points="${pts(item.points)}"/>`).join('\n  ') + '\n</g>');
+		back = `${head}<g transform="${mirror}">\n${polygons.join('\n')}\n</g>\n</svg>\n`;
+	}
+
+	const svg = `${head}<style>
   .face { stroke: none; }
   .flap { stroke: none; }
   .cut { stroke: #000; stroke-width: ${sw}; stroke-linecap: round; }
@@ -85,4 +99,5 @@ ${groups.join('\n')}
 ${legend(box, options.margin, fmt)}
 </svg>
 `;
+	return { svg, back };
 }

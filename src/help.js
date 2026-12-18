@@ -8,6 +8,7 @@ const HINTS = {
 	Add: 'Add: click a grey face to start a patch, or an edge next to a patch to extend it',
 	Delete: 'Delete: click a face to remove it and all its children (a root removes the whole patch)',
 	Select: 'Select: click a face to select its patch, Ctrl + click to select several',
+	paint: 'Click a patch to select it and set its colour in the sidebar; hold G and click a patch to give it the same colour',
 	'2D': 'Drag a patch to move it; Ctrl + click or Shift + drag to select several',
 	svg: 'Click a patch to explode or attach it',
 	booklet: 'Drag a picture to move it, its corners to resize it; Ctrl + click to select several',
@@ -19,7 +20,7 @@ const HINTS = {
 const SHORTCUTS = {
 	'All views': [
 		['Tab', 'next view'],
-		['G + click a patch', 'move it to the selected group'],
+		['G + click a patch', 'move it to the selected group (3D colouring: copy the colour)'],
 		['right drag, wheel', 'pan, zoom'],
 		['H', 'hide / show the sidebar'],
 		['?', 'show / hide this list'],
@@ -30,6 +31,11 @@ const SHORTCUTS = {
 		['hold Space', 'rotation gizmo of the object'],
 		['drag', 'turn the view'],
 		['click an axis (corner gizmo)', 'look along it'],
+	],
+	'3D colouring': [
+		['click a patch', 'select it (Ctrl: several), to set its colour'],
+		['G + click a patch', 'give it the colour of the selected patch'],
+		['hold Space', 'rotation gizmo of the object'],
 	],
 	'2D': [
 		['drag a patch', 'move the selected patches (R: turn them, Shift for 15° steps)'],
