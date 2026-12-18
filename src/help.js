@@ -18,7 +18,7 @@ const HINTS = {
 const SHORTCUTS = {
 	'All views': [
 		['Tab, Shift + Tab', 'next, previous view'],
-		['V', 'side by side: 3D and 2D, 3D (SVG) and booklet or cover page'],
+		['V', 'side by side: 3D or Colouring and 2D, 3D (SVG) and booklet or cover page'],
 		['F', 'frame all'],
 		['G + click a patch', 'move it to the selected group (colouring: copy the colour)'],
 		['right drag, wheel', 'pan, zoom'],

@@ -135,6 +135,11 @@ button:disabled { cursor: default; }
 #sidebar { flex: none; width: 310px; overflow-y: auto; user-select: none; background: var(--bg); border-left: 1px solid var(--line); }
 #sidebar[hidden] { display: none; }
 
+#sidebar .step-head { padding: 14px 12px 12px; border-bottom: 1px solid var(--line); }
+#sidebar .step-head h2 { margin: 0 0 4px; font-size: 16px; }
+#sidebar .step-head p { margin: 0 0 10px; color: var(--muted); line-height: 1.4; }
+#sidebar .step-head .exports { display: flex; flex-wrap: wrap; gap: 6px; }
+#sidebar .step-head .exports button { padding: 6px 14px; }
 .section { border-bottom: 1px solid var(--line); }
 .section .header {
 	display: flex; align-items: center; gap: 6px; width: 100%; padding: 9px 12px;

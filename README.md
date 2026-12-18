@@ -87,7 +87,7 @@ A picture records the viewpoint, the shown and exploded patches and the settings
 of the "3D (SVG) view" section, not the drawing: colors and patch numbers follow later
 changes. Patches created afterwards look like faces in no patch, except in "whole
 mesh" pictures.
-Page 1 starts with three pictures without text, on cutting, folding and gluing: they can be
+Page 2 starts with three pictures without text, on cutting, folding and gluing: they can be
 moved and resized like the others, but not deleted.
 The "Booklet" section sets the title on the cover (the project's name by default),
 the number of pages (a multiple of 4), the margin and the page numbers.
@@ -185,7 +185,7 @@ mesh); the graph is stored in trailing comment lines. See
 # pages <paper> <portrait|landscape> <margin>
 # fill <colouring|white> <back expansion mm> <long|short>
 # booklet {pages, margin, numbers, flip, ownTitle}   (JSON)
-# picture {page, x, y, w, h, view}                   (JSON, one line per picture; `guide` instead of `view` for those of page 1)
+# picture {page, x, y, w, h, view}                   (JSON, one line per picture; `guide` instead of `view` for the cutting, folding and gluing ones)
 ```
 
 ## Code layout

@@ -967,7 +967,7 @@ class App {
 
 	/// view shown beside a view when side by side (null: none)
 	companion(view) {
-		return { '3D': '2D', '2D': '3D', svg: this.state.pagesView, booklet: 'svg', cover: 'svg' }[view] ?? null;
+		return { '3D': '2D', paint: '2D', '2D': '3D', svg: this.state.pagesView, booklet: 'svg', cover: 'svg' }[view] ?? null;
 	}
 
 	/**

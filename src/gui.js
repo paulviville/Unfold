@@ -19,6 +19,7 @@ import { Panel, h } from './ui.js';
 export function createGui(app) {
 	const refreshTop = topBar(app);
 	const sidebar = document.getElementById('sidebar');
+	const refreshHead = stepHead(app, sidebar);
 	const panel = new Panel(sidebar);
 	for (const build of [patchSection, groupSection, editSection, rotationSection,
 		arrangeSection, sizeSection, paperSection, printSection, numbersSection,
@@ -28,6 +29,7 @@ export function createGui(app) {
 	const gui = {
 		refresh() {
 			refreshTop();
+			refreshHead();
 			panel.refresh();
 		},
 		toggleSidebar(open = sidebar.hidden) {
@@ -65,6 +67,49 @@ const EXPORTS = app => [
 		['SVG', () => app.exportCover(false), 'In millimetres'],
 	]],
 ];
+
+// ---------- sidebar: what the view is for, and its exports ----------
+
+const SAVE = app => [['Save project', () => app.saveProject(), 'An .off file, readable as a plain mesh']];
+
+/// for each view: [title, explanation, exports [[label, action, description]]]
+const STEPS = app => ({
+	'3D': ['Cut the mesh into patches', 'Click faces to grow patches; each patch becomes one piece of paper.', SAVE(app)],
+	paint: ['Colour the patches', 'Printed colours, for the faces of the pattern and the colouring pictures.', SAVE(app)],
+	'2D': ['Lay out the pattern', 'Size the model, arrange the patches on the pages, then print the pattern.', [
+		['Pattern PDF', () => app.exportPdf(), 'At 1:1, on the pages of the 2D view'],
+		['SVG', () => app.exportSvg(), 'In millimetres'],
+	]],
+	svg: ['Draw the assembly pictures', 'Turn and explode the model, then add the view to the booklet or the cover page.', [
+		['SVG image', () => app.exportSvg3D(), 'What the 3D (SVG) view shows'],
+	]],
+	booklet: ['Assemble the booklet', 'Instructions in pages: place and size the pictures, then print it as a booklet.', [
+		['PDF to print', () => app.exportBooklet(true), 'A4 sheets in printing order: both sides at 100 %, stack and fold'],
+		['PDF to read', () => app.exportBooklet(false), 'The pages in order, for a screen'],
+	]],
+	cover: ['Make the cover page', 'One page with the title and the pictures of the model.', [
+		['PDF', () => app.exportCover(true), 'One page at its paper size, to print at 100 %'],
+		['SVG', () => app.exportCover(false), 'In millimetres'],
+	]],
+});
+
+/// header of the sidebar: the current view, what it is for, its exports (the first one first)
+function stepHead(app, sidebar) {
+	const steps = STEPS(app);
+	const title = h('h2'), text = h('p'), exports = h('div', { className: 'exports' });
+	sidebar.append(h('header', { className: 'step-head' }, title, text, exports));
+	let shown = null;
+	return () => {
+		const view = app.state.view;
+		if (view === shown) return;
+		shown = view;
+		const [name, about, list] = steps[view];
+		title.textContent = name;
+		text.textContent = about;
+		exports.replaceChildren(...list.map(([label, action, tip], i) =>
+			Object.assign(button(label, action, tip), { className: i === 0 ? 'primary' : '' })));
+	};
+}
 
 /// returns the function bringing the top bar up to date
 function topBar(app) {

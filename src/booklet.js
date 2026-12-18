@@ -19,6 +19,8 @@ import { logoItems } from './logo.js';
 export const PAGE_W = 148.5, PAGE_H = 210;
 export const MIN_PICTURE = 15;
 export const MAX_PAGES = 200;
+/// page of the cutting, folding and gluing guides, in a new booklet (page 1 is left for the first pictures)
+const GUIDE_PAGE = 2;
 /// name in the sidebar -> value
 export const FLIP_MODES = { 'short edge': 'short', 'long edge': 'long' };
 
@@ -123,17 +125,18 @@ export class Booklet {
 		return picture;
 	}
 
-	/// adds the missing guides on page 1; pictures that are already there go to the next page, with all the following ones
+	/// adds the missing guides on page GUIDE_PAGE; pictures that are already there go to the next page, with all the following ones
 	addGuides() {
 		const missing = GUIDES.filter(name => !this.pictures.some(p => p.guide === name));
 		if (!missing.length) return;
-		if (this.onPage(1).some(p => !p.guide)) {
+		const page = GUIDE_PAGE;
+		if (this.onPage(page).some(p => !p.guide)) {
 			if (this.onPage(this.pages - 2).length) this.setPages(this.pages + 4);
 			const back = this.pages - 1;
-			if (!this.onPage(back - 1).length) this.pictures.forEach(p => { if (p.page >= 1 && p.page < back) ++p.page; });
+			if (!this.onPage(back - 1).length) this.pictures.forEach(p => { if (p.page >= page && p.page < back) ++p.page; });
 		}
-		this.pictures.push(...missing.map(guide => ({ id: this.nextId++, guide, page: 1 })));
-		this.arrange(1);
+		this.pictures.push(...missing.map(guide => ({ id: this.nextId++, guide, page })));
+		this.arrange(page);
 	}
 
 	/// deletes pictures, except the guides
