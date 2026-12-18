@@ -240,9 +240,9 @@ function printFolder(folder, app) {
 	tip(folder.add(state, 'flapHeight', 0, 30).name('flap height').onFinishChange(update), 'mm');
 	tip(folder.add(ui, 'side', SIDES).name('seen from'),
 		'Side of the patches that is printed. inside: mirrored, so that the lines and numbers are hidden once assembled');
-	tip(folder.add(state, 'fill', FILL_MODES).name('fill faces'),
+	tip(folder.add(state, 'fill', FILL_MODES).name('fill faces').onChange(() => app.updatePrintSettings()),
 		'Exported SVG and PDF. colouring: the colours of the 3D colouring view; seen from the inside, they are printed on the back of the sheets');
-	tip(folder.add(state, 'bleed', 0, 5, 0.1).name('back expansion'),
+	tip(folder.add(state, 'bleed', 0, 10, 0.5).name('back expansion'),
 		'mm: the colours printed on the back go this far over the outline of their faces, as printing on both sides is not exact');
 	tip(folder.add(state, 'duplexFlip', FLIP_MODES).name('print flipped on'),
 		'Edge on which the printer turns the sheets (print dialog), for the colours on the back; long edge: the usual default');

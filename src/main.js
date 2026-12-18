@@ -63,7 +63,7 @@ const PROJECT_DEFAULTS = {
 	fontSize: 3.5,       // mm
 	side: 'outside',     // side of the patches drawn in 2D: outside | inside (mirrored)
 	fill: 'colouring',   // faces of the 2D SVG / PDF: colouring (printed colours of the patches) | white
-	bleed: 1,            // mm, expansion of the colours printed on the back (seen from the inside)
+	bleed: 2,            // mm, expansion of the colours printed on the back (seen from the inside)
 	duplexFlip: 'long',  // edge on which the printer turns the sheets: long | short
 	// 3D (SVG) view
 	svgShading: 'grey',  // color | grey
@@ -667,6 +667,7 @@ class App {
 		this.updateSvg();
 		this.viewBooklet.update();
 		this.viewCover.update();
+		if (this.show2D) this.rebuild2D();
 		this.gui.refresh();
 	}
 
@@ -893,7 +894,7 @@ class App {
 
 	viewOptions() {
 		const s = this.state;
-		return { flapHeight: s.flapHeight / s.scale, fontSize: s.fontSize, scale: s.scale, side: s.side };
+		return { flapHeight: s.flapHeight / s.scale, fontSize: s.fontSize, scale: s.scale, side: s.side, fill: s.fill };
 	}
 
 	unfold() {

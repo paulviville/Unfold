@@ -105,7 +105,7 @@ export function saveProject(graph, settings, booklet = null, cover = null) {
 	if (settings?.pageFormat)
 		str += `# pages ${settings.pageFormat} ${settings.pageOrientation} ${settings.pageMargin}\n`;
 	if (settings?.fill)
-		str += `# fill ${settings.fill} ${settings.bleed ?? 1} ${settings.duplexFlip ?? 'long'}\n`;
+		str += `# fill ${settings.fill} ${settings.bleed ?? 2} ${settings.duplexFlip ?? 'long'}\n`;
 	if (booklet) str += saveBooklet(booklet, graph);
 	if (cover) str += saveCover(cover, graph);
 	return str;

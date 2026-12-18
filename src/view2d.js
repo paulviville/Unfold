@@ -1,6 +1,7 @@
 import * as THREE from '../CMapJS/Libs/three.module.js';
 import { unfoldAll, autoArrange, patchLabelSize, patchLabelPosition, edgeLabelPlacement, edgeLabelSettings, edgeKey } from './unfold.js';
 import { usedPages, cellRange } from './pageGrid.js';
+import { WHITE } from './patchGraph.js';
 
 function makeLabel(text, height, color = '#000000', bold = false) {
 	const fontPx = 64;
@@ -86,7 +87,7 @@ export class View2D {
 
 			const faces = new THREE.Mesh(
 				polygonsGeometry(layout.faces.map(f => f.poly)),
-				new THREE.MeshBasicMaterial({ color: patch.color, side: THREE.DoubleSide }));
+				new THREE.MeshBasicMaterial({ color: options.fill === 'colouring' ? patch.paint ?? WHITE : WHITE, side: THREE.DoubleSide }));
 			faces.userData.patchId = layout.id;
 			group.add(faces);
 

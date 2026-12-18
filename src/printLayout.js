@@ -35,7 +35,7 @@ export const DEFAULT_PRINT_OPTIONS = {
 	flapHeight: 6,      // mm
 	fontSize: 3,        // mm
 	fill: 'colouring',  // see FILL_MODES
-	bleed: 1,           // mm, expansion of the colours printed on the back (both sides printing is not exact)
+	bleed: 2,           // mm, expansion of the colours printed on the back (both sides printing is not exact)
 	duplexFlip: 'long', // edge on which the printer turns the sheets, for the back: long | short
 	side: 'outside',    // side of the surface that is drawn: outside | inside
 	margin: 10,         // mm

@@ -102,7 +102,8 @@ fixed up direction), right drag to pan, wheel to zoom. The gizmo in the
 top-left corner shows the object's X / Y / Z axes (red / green / blue, the
 negative ends as circles); click an axis end to look at the object along it.
 
-**2D view** — the unfolded patches.
+**2D view** — the unfolded patches, filled as printed: with their colours from the
+3D colouring view (`fill faces`: `colouring`, also when they go on the back), or white.
 Click a patch to attach the gizmo; T / R switch between translate and rotate,
 Esc deselects. Shift+click a cut edge shared by two patches to move its flap
 to the other side. Drag to pan, wheel to zoom.
@@ -136,7 +137,7 @@ with the lines. Seen from the `inside`, they go on the back of the sheets: the P
 has each page followed by its back (the colours only, mirrored), to print on both
 sides flipped on the edge chosen in `print flipped on` (long edge by default); the
 SVG export gives a second file, `-back.svg`. As printing on both sides is not
-exact, the colours on the back go `back expansion` mm (1 by default) over their faces.
+exact, the colours on the back go `back expansion` mm (2 by default, up to 10) over their faces.
 
 **Layout & print** — choose a paper (`A4`, `A3`, `A5`, `Letter`, `Legal`, or
 `fit` for a single page the size of the drawing), its orientation and margin.
